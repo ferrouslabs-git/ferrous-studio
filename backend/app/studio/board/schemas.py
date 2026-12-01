@@ -73,8 +73,8 @@ class ReleaseCreate(BaseModel):
 class ReleaseUpdate(BaseModel):
     """No release_date -- it's derived, not settable (see the Release model's
     docstring). No ``shipped`` either: as of 2026-09-14 shipping is what
-    ``status: "DeployedToLive"`` means, and the route stamps shipped_at the
-    first time it lands there."""
+    ``status: "DeployedToLive"`` means; the route sets shipped_at when it
+    lands there and clears it when it moves off."""
 
     title: str | None = Field(None, min_length=1, max_length=255)
     description: str | None = None

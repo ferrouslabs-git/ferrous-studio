@@ -69,6 +69,21 @@ DELIVERY_STATUS_LABEL = {
     "DeployedToLive": "Deployed to Live",
 }
 
+#: The one delivery status with a side effect, and only on a release: being
+#: here is what "shipped" means.
+LIVE = "DeployedToLive"
+
+
+def ship_transition(before: str | None, after: str) -> str | None:
+    """What a release's status change means for its shipped state:
+    "shipped" when it lands on Live, "unshipped" when it leaves Live, None
+    otherwise. ``before`` is None for a release being created."""
+    if after == LIVE and before != LIVE:
+        return "shipped"
+    if before == LIVE and after != LIVE:
+        return "unshipped"
+    return None
+
 #: Where a feedback report has got to (FS-REQ-53, f5c2a8d1e937). A third
 #: vocabulary, separate from the two above because it answers a support
 #: desk's question -- has the client agreed the estimate, is it parked, was it

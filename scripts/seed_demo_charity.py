@@ -312,9 +312,9 @@ class Seeder:
         for key, r in C.RELEASES.items():
             created = self.api.post(f"{b}/releases", {"title": r["title"], "description": r["description"]})
             self.ids["release"][key] = created["id"]
-            # Status moves by PATCH, not at creation: the route stamps a
-            # release's shipped date the first time it LANDS on DeployedToLive,
-            # and a release born there would read as overdue on the roadmap.
+            # Status moves by PATCH, as a person would move it, so each
+            # release's history reads as a status change (and, for a live one,
+            # a "shipped" entry that sets its shipped date).
             if r["status"] != "NotStarted":
                 self.api.patch(f"{b}/releases/{created['id']}", {"status": r["status"]})
         for key, e in C.EPICS.items():

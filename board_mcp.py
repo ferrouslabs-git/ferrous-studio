@@ -198,8 +198,8 @@ def update_release(release_id: str, title: str | None = None, description: str |
     """status: NotStarted | InProgress | ToTest | DeployedToUAT |
     DeployedToStaging | DeployedToLive. Non-linear: any value, any
     direction, and nothing refuses a step back. Reaching DeployedToLive is
-    what marks the release shipped (the server stamps shipped_at the first
-    time it gets there, and never clears it afterwards)."""
+    what marks the release shipped: the server sets shipped_at when it
+    lands there and clears it when the status moves off Live."""
     return _call("PATCH", f"/releases/{release_id}", _patch_of(title=title, description=description, status=status))
 
 

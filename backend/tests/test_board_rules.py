@@ -26,7 +26,7 @@ from app.studio.board.schemas import (
     SprintCreate,
     SprintUpdate,
 )
-from app.studio.board.statuses import WORK_STATUSES, roll_up_status
+from app.studio.board.statuses import WORK_STATUSES, roll_up_status, ship_transition
 
 
 def _req(status: str, estimate_hours: float | None = None, **extra):
@@ -262,10 +262,56 @@ def test_sprint_and_release_statuses_carry_no_side_effects():
         assert value not in src
 
 
-def test_reaching_live_stamps_shipped_at_once_and_never_clears_it():
-    src = inspect.getsource(routes.update_release)
-    assert 'release.status == "DeployedToLive" and release.shipped_at is None' in src
-    assert "shipped_at = None" not in src
+@pytest.mark.parametrize(
+    "before,after,expected",
+    [
+        ("ToTest", "DeployedToLive", "shipped"),
+        (None, "DeployedToLive", "shipped"),  # created straight onto Live
+        ("DeployedToLive", "ToTest", "unshipped"),
+        ("DeployedToLive", "NotStarted", "unshipped"),
+        ("DeployedToLive", "DeployedToLive", None),  # e.g. a title edit
+        ("ToTest", "DeployedToStaging", None),
+        (None, "NotStarted", None),
+    ],
+)
+def test_ship_transition_follows_the_live_line(before, after, expected):
+    assert ship_transition(before, after) == expected
+
+
+class _FakeService:
+    def __init__(self):
+        self.events = []
+
+    async def write_event(self, db, board, actor, action, entity_type, entity_id, detail):
+        self.events.append((action, detail))
+
+
+@pytest.mark.parametrize(
+    "before,after,shipped,action",
+    [
+        ("ToTest", "DeployedToLive", True, "release.shipped"),
+        ("DeployedToLive", "ToTest", False, "release.unshipped"),
+    ],
+)
+async def test_shipped_at_follows_status_both_ways(monkeypatch, before, after, shipped, action):
+    fake = _FakeService()
+    monkeypatch.setattr(routes, "service", fake)
+    release = types.SimpleNamespace(
+        id=uuid4(), title="November Support", status=after,
+        shipped_at=None if shipped else dt.datetime(2026, 11, 1),
+    )
+    ctx = types.SimpleNamespace(user_id=uuid4())
+    await routes._apply_ship_transition(None, None, ctx, release, before)
+    assert (release.shipped_at is not None) is shipped
+    assert fake.events == [(action, {"title": "November Support", "from": before, "to": after})]
+
+
+async def test_staying_off_live_neither_stamps_nor_logs(monkeypatch):
+    fake = _FakeService()
+    monkeypatch.setattr(routes, "service", fake)
+    release = types.SimpleNamespace(id=uuid4(), title="R", status="DeployedToUAT", shipped_at=None)
+    await routes._apply_ship_transition(None, None, types.SimpleNamespace(user_id=None), release, "ToTest")
+    assert release.shipped_at is None and fake.events == []
 
 
 @pytest.mark.parametrize(

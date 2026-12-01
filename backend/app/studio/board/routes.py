@@ -31,6 +31,7 @@ from ..common import get_project, require_any_studio_permission, require_studio_
 from ..documents import ALLOWED_TYPES, EXTRA_TYPES, MAGIC_BYTES, _not_configured, sanitise_filename
 from ..models import Project, utc_now
 from . import mentions, service
+from .statuses import ship_transition
 from .models import (
     Agent,
     ApprovalRequest,
@@ -301,9 +302,25 @@ async def create_release(
     await service.write_event(
         db, board, ctx.user_id, "release.created", "release", release.id, {"title": release.title}
     )
+    await _apply_ship_transition(db, board, ctx, release, None)
     await db.commit()
     await db.refresh(release)
     return await _release_read(db, board, release)
+
+
+async def _apply_ship_transition(
+    db: AsyncSession, board: Board, ctx: ScopeContext, release: Release, before_status: str | None
+) -> None:
+    """Keep ``shipped_at`` in step with the status and log the move. The
+    event carries from/to so the feed can say where the release went."""
+    move = ship_transition(before_status, release.status)
+    if move is None:
+        return
+    release.shipped_at = utc_now() if move == "shipped" else None
+    await service.write_event(
+        db, board, ctx.user_id, f"release.{move}", "release", release.id,
+        {"title": release.title, "from": before_status, "to": release.status},
+    )
 
 
 async def _get_release(db: AsyncSession, board: Board, release_id: UUID) -> Release:
@@ -342,11 +359,9 @@ async def update_release(
 ) -> ReleaseRead:
     """Status moves freely in any direction -- nothing here refuses a step
     back, and a release may be marked live with known gaps. The one side
-    effect is ``shipped_at``: stamped the first time the release reaches
-    "DeployedToLive", and never cleared by moving away again, because the
-    date it first went out stays true. That replaced the standalone
-    ``shipped`` toggle on 2026-09-14; the "release.shipped" event it wrote
-    is kept, now raised by the status transition."""
+    effect is ``shipped_at``, which follows the status: set when the release
+    lands on "DeployedToLive", cleared when it moves off again (2026-12-01;
+    it used to stick, so a release moved back still read as shipped)."""
     project = await get_project(db, project_id, ctx)
     board = await _board(db, project, ctx)
     release = await _get_release(db, board, release_id)
@@ -355,14 +370,13 @@ async def update_release(
     for field, value in data.items():
         setattr(release, field, value)
     changes = _diff(before, _snapshot(release, _RELEASE_EVENT_FIELDS), _RELEASE_EVENT_FIELDS)
+    # A move onto or off Live is logged once, as shipped/un-shipped, rather
+    # than also as a plain status edit.
+    if ship_transition(before["status"], release.status):
+        changes.pop("status", None)
     if changes:
         await service.write_event(db, board, ctx.user_id, "release.updated", "release", release.id, changes)
-    if release.status == "DeployedToLive" and release.shipped_at is None:
-        release.shipped_at = utc_now()
-        await service.write_event(
-            db, board, ctx.user_id, "release.shipped", "release", release.id,
-            {"title": release.title, "shipped_at": release.shipped_at.isoformat()},
-        )
+    await _apply_ship_transition(db, board, ctx, release, before["status"])
     release.updated_at = utc_now()
     await db.commit()
     await db.refresh(release)

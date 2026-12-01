@@ -15,9 +15,8 @@ export interface Release {
   // shipping means here -- it replaced a separate "Mark shipped" toggle on
   // 2026-09-14.
   status: DeliveryStatus;
-  // Stamped by the server the first time status reaches DeployedToLive, and
-  // never cleared by moving away again: the date it first went out stays
-  // true. Not settable.
+  // Follows the status: set by the server when it lands on DeployedToLive,
+  // cleared when it moves off. Not settable.
   shipped_at: string | null;
   progress: Rollup;
   created_at: string;

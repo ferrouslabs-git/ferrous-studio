@@ -148,9 +148,9 @@ class Release(Base):
     # a release may go back to ToTest after DeployedToUAT, and nothing
     # objects. Replaced the standalone "Mark shipped" toggle on 2026-09-14.
     status = Column(String(20), nullable=False, default="NotStarted")
-    # When the release first reached DeployedToLive. Stamped by the route,
-    # never cleared by going back: the date it went out stays true even if
-    # the status later moves on. NULL = has not been live yet.
+    # When the release last landed on DeployedToLive. Follows the status:
+    # set by the route on landing there, cleared on moving off (2026-12-01,
+    # e8b4c2f7a913). NULL = not live now.
     shipped_at = Column(DateTime, nullable=True)
 
     __table_args__ = (UniqueConstraint("board_id", "seq", name="uq_board_releases_seq"),)

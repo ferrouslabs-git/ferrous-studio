@@ -86,8 +86,11 @@ export function evSummary(e: BoardEvent, resolveValue?: (field: string, v: unkno
   if (verb === "archived") return `archived ${kind}${name ? ` — ${name}` : ""}`;
   if (verb === "restored") return `restored ${kind}${name ? ` — ${name}` : ""}`;
   if (verb === "commented") return `commented${d.excerpt ? `: ${String(d.excerpt)}` : ""}`;
-  if (verb === "shipped") return `shipped ${kind}${name ? ` — ${name}` : ""}`;
-  if (verb === "unshipped") return `un-shipped ${kind}${name ? ` — ${name}` : ""}`;
+  if (verb === "shipped" || verb === "unshipped") {
+    // A move off Live says where the release went; older events carry no `to`.
+    const to = verb === "unshipped" ? statusLabel(d.to) : null;
+    return `${verb === "shipped" ? "shipped" : "un-shipped"} ${kind}${name ? ` — ${name}` : ""}${to ? ` (→ ${to})` : ""}`;
+  }
   if (verb === "uploaded") return `attached ${d.filename ? String(d.filename) : "a file"}`;
   if (verb === "updated") {
     const parts = Object.entries(d)

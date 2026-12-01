@@ -5,7 +5,8 @@ import { apiGet } from "../../../core/api";
 
 // `detail` is written by the server per action: create/delete carry
 // {title|name}, updates carry {field: {from, to}} for each changed field,
-// comment.created carries {excerpt}, release.shipped carries {shipped_at}.
+// comment.created carries {excerpt}, release.shipped/unshipped carry
+// {title, from, to} (the status move; older shipped events hold {shipped_at}).
 export type EventDetail = Record<string, unknown>;
 
 export interface BoardEvent {

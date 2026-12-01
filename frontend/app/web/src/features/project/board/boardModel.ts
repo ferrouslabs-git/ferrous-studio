@@ -64,8 +64,8 @@ export const releaseDate = (release: Release, sprints: Sprint[]): string | null 
 
 // Releases that have been live sink to the bottom, most recent first; the
 // rest sort by derived date with unscheduled ones last -- the order every
-// consumer wants. shipped_at is stamped by the server the first time the
-// status reaches "DeployedToLive".
+// consumer wants. shipped_at is set by the server while the status is
+// "DeployedToLive" and cleared when it moves off.
 export function sortReleases(releases: Release[], sprints: Sprint[]): Release[] {
   return [...releases].sort((a, b) => {
     if (!!a.shipped_at !== !!b.shipped_at) return a.shipped_at ? 1 : -1;
