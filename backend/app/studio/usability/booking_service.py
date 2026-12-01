@@ -14,7 +14,8 @@ booking rules sit in one place:
 * Booking puts a session with a Meet link on the moderator's calendar with
   the participant as guest, and emails the participant what to prepare and
   how to rebook (``book``, ``send_confirmation``). Rebooking moves the same
-  event.
+  event. A time a person enters in Studio books the same way
+  (``book_for_participant``).
 * Each window holds its time on the moderator's calendar (``hold``).
 """
 from __future__ import annotations
@@ -162,6 +163,17 @@ def booking_url(participant: Participant) -> str:
 def local(study: Study, at: datetime) -> datetime:
     """A naive-UTC time in the study's time zone."""
     return at.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(study.timezone or "Europe/London"))
+
+
+def from_local(study: Study, entered: str | None) -> datetime | None:
+    """A time typed in Studio ("2026-12-03T14:00", the study's time zone) as
+    naive UTC, the form ``booked_start`` takes. None when blank or unreadable."""
+    try:
+        typed = datetime.strptime((entered or "").strip(), "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return None
+    zone = ZoneInfo(study.timezone or "Europe/London")
+    return typed.replace(tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def when(study: Study, start: datetime) -> str:
@@ -312,6 +324,47 @@ async def place_session(study: Study, participant: Participant, moderator: User 
     participant.google_event_id = session.event_id
     participant.meet_url = session.meet_url or participant.meet_url
     participant.calendar_error = None
+
+
+async def book_for_participant(db: AsyncSession, study: Study, participant: Participant, organisation: str) -> None:
+    """A person in Studio entered or changed this participant's session time:
+    book it as if they had chosen it themselves -- the session goes on the
+    moderator's calendar, then the confirmation email goes. Only for a future
+    time and a participant with an email address; anything else stays a note
+    of when, as before. Clearing the time takes a booked session off the
+    calendar (Google tells them).
+
+    Unlike self-booking the time need not be a free slot: Studio may book
+    outside the study's windows. It must still not be another participant's
+    exact slot -- the flush raises IntegrityError -- and a calendar failure
+    raises CalendarError; the caller rolls back on either, so a booking never
+    stands without its event. The confirmation counts towards the study's
+    daily send cap, as every email a person in Studio causes does."""
+    start = from_local(study, participant.scheduled_at)
+    moderator = await moderator_of(db, study)
+    if start is None and not (participant.scheduled_at or "").strip():
+        if participant.booked_start is not None:
+            await cancel_session(participant, moderator)
+            participant.booked_start = participant.google_event_id = participant.meet_url = None
+        return
+    if start is None or start <= utc_now() or not participant.contact_email or start == participant.booked_start:
+        return
+    participant.booked_start = start
+    await db.flush()  # the unique index refuses another participant's slot
+    await place_session(study, participant, moderator, start, organisation)
+    await db.refresh(study, with_for_update=True)  # the cap, read the way invite_refusal reads it
+    if _invites_in_window(study, utc_now()) >= INVITES_PER_STUDY_PER_DAY:
+        participant.invite_error = (
+            f"Booked, but no confirmation sent: this study has sent {INVITES_PER_STUDY_PER_DAY} "
+            "emails in the last day."
+        )
+        return
+    failure = await send_confirmation(study, participant, moderator, organisation)
+    if failure:
+        participant.invite_error = f"Confirmation email failed: {failure}"
+    else:
+        participant.confirmation_sent_at, participant.invite_error = utc_now(), None
+        count_invite(study)
 
 
 async def cancel_session(participant: Participant, moderator: User | None) -> None:

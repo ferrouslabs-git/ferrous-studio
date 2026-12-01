@@ -359,3 +359,119 @@ def test_the_invite_cap_is_checked_with_the_study_locked_so_parallel_sends_queue
     source = inspect.getsource(booking_service.invite_refusal)
     lock = source.index("db.refresh(study, with_for_update=True)")
     assert lock < source.index("db.refresh(participant)") < source.index("_invites_in_window(study, now)")
+
+
+# ── a time entered in Studio books the session ──────────────────────────────
+
+
+def test_a_time_entered_in_studio_is_read_in_the_studys_time_zone():
+    london = Study(name="Pilot", timezone="Europe/London")
+    assert booking_service.from_local(london, "2026-12-03T14:00") == at(14)  # GMT in winter
+    assert booking_service.from_local(london, "2026-07-03T14:00") == datetime(2026, 7, 3, 13, 0)  # BST
+    assert booking_service.from_local(Study(name="P", timezone="America/New_York"), "2026-12-03T09:00") == at(14)
+    assert booking_service.from_local(london, "") is None
+    assert booking_service.from_local(london, "next Tuesday") is None
+
+
+class _FakeDb:
+    def __init__(self):
+        self.flushes = 0
+
+    async def flush(self):
+        self.flushes += 1
+
+    async def refresh(self, *_args, **_kwargs):
+        pass
+
+
+@pytest.fixture
+def staff_booking(monkeypatch):
+    """book_for_participant with the moderator, calendar and email faked out."""
+    calls = {"placed": [], "sent": [], "cancelled": []}
+
+    async def moderator_of(_db, _study):
+        return None
+
+    async def place_session(_study, participant, _moderator, start, _organisation):
+        calls["placed"].append(start)
+        participant.google_event_id = "evt-1"
+
+    async def send_confirmation(_study, participant, _moderator, _organisation):
+        calls["sent"].append(participant.contact_email)
+        return None
+
+    async def cancel_session(participant, _moderator):
+        calls["cancelled"].append(participant.google_event_id)
+
+    monkeypatch.setattr(booking_service, "moderator_of", moderator_of)
+    monkeypatch.setattr(booking_service, "place_session", place_session)
+    monkeypatch.setattr(booking_service, "send_confirmation", send_confirmation)
+    monkeypatch.setattr(booking_service, "cancel_session", cancel_session)
+    return calls
+
+
+def _future(hours: int = 48) -> str:
+    from app.studio.models import utc_now
+
+    return (utc_now() + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M")
+
+
+async def test_a_future_time_entered_in_studio_books_the_session_and_sends_the_confirmation(staff_booking):
+    study = Study(name="Pilot", timezone="UTC", invites_in_window=0)
+    participant = Participant(code="P1", token="t", contact_email="sam@example.com", scheduled_at=_future())
+    await booking_service.book_for_participant(_FakeDb(), study, participant, "Acme")
+    assert participant.booked_start == booking_service.from_local(study, participant.scheduled_at)
+    assert staff_booking["placed"] == [participant.booked_start]
+    assert staff_booking["sent"] == ["sam@example.com"]
+    assert participant.confirmation_sent_at is not None and participant.invite_error is None
+    assert study.invites_in_window == 1  # counts towards the daily cap
+    # the same time again books and sends nothing more
+    await booking_service.book_for_participant(_FakeDb(), study, participant, "Acme")
+    assert len(staff_booking["sent"]) == 1
+
+
+async def test_a_past_time_or_no_email_stays_a_note_of_when(staff_booking):
+    study = Study(name="Pilot", timezone="UTC", invites_in_window=0)
+    past = Participant(code="P1", token="t", contact_email="sam@example.com", scheduled_at=_future(-48))
+    no_email = Participant(code="P2", token="u", scheduled_at=_future())
+    for p in (past, no_email):
+        await booking_service.book_for_participant(_FakeDb(), study, p, "Acme")
+        assert p.booked_start is None
+    assert staff_booking["placed"] == staff_booking["sent"] == []
+
+
+async def test_clearing_the_time_takes_the_session_off_the_calendar(staff_booking):
+    study = Study(name="Pilot", timezone="UTC")
+    participant = Participant(
+        code="P1", token="t", contact_email="sam@example.com", scheduled_at="",
+        booked_start=at(14), google_event_id="evt-1", meet_url="https://meet",
+    )
+    await booking_service.book_for_participant(_FakeDb(), study, participant, "Acme")
+    assert staff_booking["cancelled"] == ["evt-1"]
+    assert participant.booked_start is participant.google_event_id is participant.meet_url is None
+
+
+async def test_past_the_daily_cap_the_session_is_booked_but_no_confirmation_goes(staff_booking):
+    from app.studio.models import utc_now
+
+    study = Study(
+        name="Pilot", timezone="UTC",
+        invites_window_start=utc_now(), invites_in_window=booking_service.INVITES_PER_STUDY_PER_DAY,
+    )
+    participant = Participant(code="P1", token="t", contact_email="sam@example.com", scheduled_at=_future())
+    await booking_service.book_for_participant(_FakeDb(), study, participant, "Acme")
+    assert participant.booked_start is not None and staff_booking["placed"]
+    assert staff_booking["sent"] == []
+    assert participant.invite_error.startswith("Booked, but no confirmation sent")
+
+
+def test_only_studios_own_routes_book_an_entered_time():
+    """An agent setting a time must never email anyone."""
+    import inspect
+
+    from app.studio.usability import routes
+
+    assert "_book_entered_time" in inspect.getsource(routes.add_usability_participant)
+    assert "_book_entered_time" in inspect.getsource(routes.update_usability_participant)
+    assert "book_for_participant" not in inspect.getsource(agent_routes)
+    assert "_book_entered_time" not in inspect.getsource(agent_routes)

@@ -28,6 +28,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.database import get_db
@@ -38,6 +39,7 @@ from app.auth.security.scope_context import ScopeContext
 from ..common import adopt_account_scope, allow_cross_account, get_project
 from ..models import Project, utc_now
 from . import booking_service as booking
+from . import calendar
 from . import content as rules
 from .models import Observation, Participant, Study, StudyFile, TaskResult
 from .schemas import (
@@ -625,15 +627,21 @@ async def add_usability_participant(
     """Add a participant and mint their links. With a contact email, they are
     sent the thank-you with their booking link; whether it went is on the
     participant (``invite_sent_at`` / ``invite_error``), and adding them never
-    fails on it. The session link is never emailed."""
+    fails on an email. With a session time as well, the session is booked and
+    they are sent the confirmation instead. The session link is never emailed."""
     project = await get_project(db, project_id, ctx)
     study = await _study(db, project, study_id)
     participant = await _new_participant(db, study, payload)
-    refusal = await booking.invite_refusal(db, study, participant) if participant.contact_email else None
-    if refusal:
+    await _book_entered_time(db, study, participant)
+    # Booked: the confirmation carries the rebooking link, so no invite as well.
+    invite = participant.contact_email and participant.booked_start is None
+    refusal = await booking.invite_refusal(db, study, participant) if invite else None
+    if not invite:
+        await db.flush()
+    elif refusal:
         participant.invite_error = refusal
         await db.flush()
-    elif participant.contact_email:
+    else:
         await booking.send_invite(
             study, participant, await booking.moderator_of(db, study), await booking.windows_of(db, study),
             await _organisation_name(db, study.account_id),
@@ -658,6 +666,24 @@ async def _new_participant(db: AsyncSession, study: Study, payload: ParticipantW
     db.add(participant)
     await db.flush()
     return participant
+
+
+async def _book_entered_time(db: AsyncSession, study: Study, participant: Participant) -> None:
+    """Book the time a person entered (see ``booking.book_for_participant``),
+    refusing the whole save when the slot is taken or the calendar fails, as
+    self-booking does. Only Studio's own routes call this: an agent setting a
+    time never emails anyone."""
+    try:
+        await booking.book_for_participant(db, study, participant, await _organisation_name(db, study.account_id))
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another participant is booked at that time.")
+    except calendar.CalendarError as e:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not add the session to the moderator's calendar, so nothing was saved: {e}",
+        )
 
 
 def _change_participant(participant: Participant, payload: ParticipantWrite) -> None:
@@ -697,8 +723,11 @@ async def update_usability_participant(
     project = await get_project(db, project_id, ctx)
     study = await _study(db, project, study_id)
     participant = await _participant(db, study, participant_id)
+    entered = participant.scheduled_at
     _change_participant(participant, payload)
     await db.flush()
+    if (participant.scheduled_at or "") != (entered or ""):
+        await _book_entered_time(db, study, participant)
     out = _participant_out(study, participant, (await _results(db, study, [participant.id]))[participant.id])
     await db.commit()
     return out
