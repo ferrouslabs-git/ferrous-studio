@@ -675,6 +675,9 @@ async def _book_entered_time(db: AsyncSession, study: Study, participant: Partic
     time never emails anyone."""
     try:
         await booking.book_for_participant(db, study, participant, await _organisation_name(db, study.account_id))
+    except booking.SendCapReached as e:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(e))
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another participant is booked at that time.")

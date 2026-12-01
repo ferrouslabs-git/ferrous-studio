@@ -338,33 +338,48 @@ async def book_for_participant(db: AsyncSession, study: Study, participant: Part
     outside the study's windows. It must still not be another participant's
     exact slot -- the flush raises IntegrityError -- and a calendar failure
     raises CalendarError; the caller rolls back on either, so a booking never
-    stands without its event. The confirmation counts towards the study's
-    daily send cap, as every email a person in Studio causes does."""
+    stands without its event.
+
+    Google emails the participant itself whenever their session is placed,
+    moved or cancelled, so the study's daily send cap is checked and counted
+    BEFORE the calendar is touched, and past it nothing happens at all
+    (SendCapReached). Each booking or cancellation counts once."""
     start = from_local(study, participant.scheduled_at)
     moderator = await moderator_of(db, study)
     if start is None and not (participant.scheduled_at or "").strip():
         if participant.booked_start is not None:
-            await cancel_session(participant, moderator)
+            if participant.google_event_id:
+                await _claim_send(db, study)
+                await cancel_session(participant, moderator)
             participant.booked_start = participant.google_event_id = participant.meet_url = None
         return
     if start is None or start <= utc_now() or not participant.contact_email or start == participant.booked_start:
         return
+    await _claim_send(db, study)
     participant.booked_start = start
     await db.flush()  # the unique index refuses another participant's slot
     await place_session(study, participant, moderator, start, organisation)
-    await db.refresh(study, with_for_update=True)  # the cap, read the way invite_refusal reads it
-    if _invites_in_window(study, utc_now()) >= INVITES_PER_STUDY_PER_DAY:
-        participant.invite_error = (
-            f"Booked, but no confirmation sent: this study has sent {INVITES_PER_STUDY_PER_DAY} "
-            "emails in the last day."
-        )
-        return
     failure = await send_confirmation(study, participant, moderator, organisation)
     if failure:
         participant.invite_error = f"Confirmation email failed: {failure}"
     else:
         participant.confirmation_sent_at, participant.invite_error = utc_now(), None
-        count_invite(study)
+
+
+class SendCapReached(Exception):
+    """The study has sent its day's emails; the message is fit to show a person."""
+
+
+async def _claim_send(db: AsyncSession, study: Study) -> None:
+    """Take one of the study's daily sends, or raise SendCapReached. The study
+    row is locked first, as invite_refusal does, so parallel saves queue."""
+    await db.refresh(study, with_for_update=True)
+    if _invites_in_window(study, utc_now()) >= INVITES_PER_STUDY_PER_DAY:
+        raise SendCapReached(
+            f"This study has sent {INVITES_PER_STUDY_PER_DAY} emails in the last day, "
+            "so the session time cannot change until tomorrow."
+        )
+    count_invite(study)
 
 
 async def cancel_session(participant: Participant, moderator: User | None) -> None:

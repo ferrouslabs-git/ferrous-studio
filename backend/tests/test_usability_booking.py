@@ -451,18 +451,30 @@ async def test_clearing_the_time_takes_the_session_off_the_calendar(staff_bookin
     assert participant.booked_start is participant.google_event_id is participant.meet_url is None
 
 
-async def test_past_the_daily_cap_the_session_is_booked_but_no_confirmation_goes(staff_booking):
+async def test_past_the_daily_cap_the_calendar_is_never_touched(staff_booking):
+    """Google emails the participant on every place, move and cancel, so the
+    cap must stop the calendar call, not just the confirmation."""
     from app.studio.models import utc_now
 
-    study = Study(
-        name="Pilot", timezone="UTC",
-        invites_window_start=utc_now(), invites_in_window=booking_service.INVITES_PER_STUDY_PER_DAY,
-    )
+    full = dict(invites_window_start=utc_now(), invites_in_window=booking_service.INVITES_PER_STUDY_PER_DAY)
+    study = Study(name="Pilot", timezone="UTC", **full)
     participant = Participant(code="P1", token="t", contact_email="sam@example.com", scheduled_at=_future())
-    await booking_service.book_for_participant(_FakeDb(), study, participant, "Acme")
-    assert participant.booked_start is not None and staff_booking["placed"]
-    assert staff_booking["sent"] == []
-    assert participant.invite_error.startswith("Booked, but no confirmation sent")
+    with pytest.raises(booking_service.SendCapReached):
+        await booking_service.book_for_participant(_FakeDb(), study, participant, "Acme")
+    assert staff_booking["placed"] == staff_booking["sent"] == []
+    booked = Participant(code="P2", token="u", contact_email="kim@example.com", scheduled_at="",
+                         booked_start=at(14), google_event_id="evt-2")
+    with pytest.raises(booking_service.SendCapReached):
+        await booking_service.book_for_participant(_FakeDb(), Study(name="Pilot", timezone="UTC", **full), booked, "Acme")
+    assert staff_booking["cancelled"] == []
+
+
+def test_the_cap_is_claimed_before_any_calendar_call():
+    import inspect
+
+    src = inspect.getsource(booking_service.book_for_participant)
+    assert src.index("_claim_send") < src.index("cancel_session(")
+    assert src.rindex("_claim_send") < src.index("place_session(")
 
 
 def test_only_studios_own_routes_book_an_entered_time():
