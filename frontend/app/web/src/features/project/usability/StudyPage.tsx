@@ -12,6 +12,7 @@ import { StudyAnswers } from "./StudyAnswers";
 import { StudyCapture } from "./StudyCapture";
 import { StudyEditor } from "./StudyEditor";
 import { StudyEmails } from "./StudyEmails";
+import { InsightDrawer } from "./InsightDrawer";
 import { StudyFindings } from "./StudyFindings";
 import { StudyObservations } from "./StudyObservations";
 import { StudyParticipants } from "./StudyParticipants";
@@ -31,12 +32,21 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
+/** The tabs whose bar carries "Add insight". */
+const INSIGHT_TABS = new Set<SectionId>(["observations", "answers", "insights"]);
+
 export function StudyPage() {
   const { project, canWriteBoard } = useProject();
   const { orgId = "", studyId = "", section, participantId } = useParams();
   const navigate = useNavigate();
   const study = useLoad(() => getStudy(project.id, studyId), [project.id, studyId]);
   const [error, setError] = useState<string | null>(null);
+  // The insight drawer opened from the tab bar, and the title last added
+  // from it (a readout on the tabs that do not list insights).
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  // Bumped on each add, so the Insights & recommendations list reloads.
+  const [insightsVersion, setInsightsVersion] = useState(0);
 
   const active: SectionId = SECTIONS.some((s) => s.id === section) ? (section as SectionId) : "study";
   const root = `/orgs/${orgId}/projects/${project.id}/usability`;
@@ -114,7 +124,45 @@ export function StudyPage() {
             {s.id === "participants" && <span className="page-subtab-count">{data.participant_list.length}</span>}
           </button>
         ))}
+        {INSIGHT_TABS.has(active) && (
+          <>
+            <span className="shell-spacer" />
+            <button
+              type="button"
+              className="btn small primary usab-add-insight"
+              onClick={() => {
+                setAdded(null);
+                setAdding(true);
+              }}
+            >
+              Add insight
+            </button>
+          </>
+        )}
       </div>
+      {added && active !== "insights" && (
+        <div className="usab-added" role="status">
+          <span>
+            Added <b>{added}</b>.
+          </span>
+          <button type="button" className="btn small ghost" onClick={() => go("insights")}>
+            View insights
+          </button>
+        </div>
+      )}
+      {adding && (
+        <InsightDrawer
+          projectId={project.id}
+          studyId={data.id}
+          insight={null}
+          participants={data.participant_list.map((p) => ({ id: p.id, code: p.code }))}
+          onClose={() => setAdding(false)}
+          onSaved={(findings, insightId) => {
+            setInsightsVersion((v) => v + 1);
+            setAdded(findings.insights.find((i) => i.id === insightId)?.title ?? null);
+          }}
+        />
+      )}
 
       {active === "study" && <StudyEditor key={data.id} projectId={project.id} study={data} onSaved={study.reload} />}
       {active === "emails" && <StudyEmails key={data.id} projectId={project.id} study={data} onSaved={study.reload} />}
@@ -137,7 +185,7 @@ export function StudyPage() {
       )}
       {active === "observations" && <StudyObservations projectId={project.id} study={data} />}
       {active === "answers" && <StudyAnswers projectId={project.id} study={data} />}
-      {active === "insights" && <StudyFindings projectId={project.id} study={data} />}
+      {active === "insights" && <StudyFindings projectId={project.id} study={data} version={insightsVersion} />}
     </div>
   );
 }

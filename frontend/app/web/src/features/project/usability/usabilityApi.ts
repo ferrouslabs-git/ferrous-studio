@@ -369,36 +369,40 @@ export interface Quote {
   code: string;
 }
 
+export interface InsightScreenshot {
+  id: string;
+  name: string;
+  type: string;
+  /** A short-lived storage link; null without storage. Drawn via a canvas, never an <img>. */
+  url: string | null;
+}
+
 export interface Insight {
   id: string;
   title: string;
   severity: Severity | "";
   recommendation: string;
-  observation_ids: string[];
   quotes: Quote[];
-  /** How many participants any of its observations was seen with. */
-  reach: number;
-  seen_by: string[];
   /** `url` plays the clip inline for a short while; null without storage. */
   clip: { name: string; type: string; size: number; url: string | null } | null;
+  screenshots: InsightScreenshot[];
   created_at: string;
 }
 
 export interface Findings {
   /** In report order. */
   insights: Insight[];
-  observations: (Observation & { seen_by: string[] })[];
-  tasks: { id: string; title: string }[];
   participants: { id: string; code: string }[];
   /** Null until a public report is generated. `stale`: the insights have changed since. */
   report: { token: string; published_at: string; stale: boolean } | null;
+  /** Only from adding one: the new insight's id. */
+  created?: string;
 }
 
 export type InsightInput = Partial<{
   title: string;
   severity: Severity | "";
   recommendation: string;
-  observation_ids: string[];
   quotes: { text: string; participant_id: string | null }[];
 }>;
 
@@ -413,6 +417,8 @@ export const deleteInsight = (projectId: string, studyId: string, insightId: str
   apiDelete<Findings>(`${findings(projectId, studyId)}/${insightId}`);
 export const removeClip = (projectId: string, studyId: string, insightId: string) =>
   apiDelete<Findings>(`${findings(projectId, studyId)}/${insightId}/clip`);
+export const removeScreenshot = (projectId: string, studyId: string, insightId: string, screenshotId: string) =>
+  apiDelete<Findings>(`${findings(projectId, studyId)}/${insightId}/screenshots/${screenshotId}`);
 export const publishReport = (projectId: string, studyId: string) =>
   apiPost<Findings>(`${one(projectId, studyId)}/report`, {});
 export const unpublishReport = (projectId: string, studyId: string) =>
@@ -421,9 +427,15 @@ export const unpublishReport = (projectId: string, studyId: string) =>
 /** What the clip picker accepts; must agree with CLIP_TYPES on the server. */
 export const CLIP_EXTENSIONS = ".mp4,.m4v,.webm,.mov,video/mp4,video/webm,video/quicktime";
 
-/** Ask for an upload link, PUT the clip to storage, then confirm it. */
-export async function uploadClip(projectId: string, studyId: string, insightId: string, file: File): Promise<Findings> {
-  const path = `${findings(projectId, studyId)}/${insightId}/clip`;
+/** Ask for an upload link, PUT the file to storage, then confirm it. */
+export async function uploadInsightMedia(
+  projectId: string,
+  studyId: string,
+  insightId: string,
+  kind: "clip" | "screenshots",
+  file: File,
+): Promise<Findings> {
+  const path = `${findings(projectId, studyId)}/${insightId}/${kind}`;
   const ticket = await apiPost<{
     key: string;
     filename: string;
@@ -557,10 +569,9 @@ export interface Report {
     title: string;
     severity: Severity | "";
     recommendation: string;
-    reach: number;
-    observations: { text: string; task: string; count: number }[];
     quotes: { text: string; code: string }[];
     clip: { name: string; type: string; url: string | null } | null;
+    screenshots: { name: string; type: string; url: string | null }[];
   }[];
 }
 

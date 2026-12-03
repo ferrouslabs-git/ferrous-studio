@@ -277,12 +277,11 @@ class QuoteIn(BaseModel):
 
 
 class InsightWrite(BaseModel):
-    """Only the fields sent change; ``observation_ids`` and ``quotes`` are replaced whole."""
+    """Only the fields sent change; ``quotes`` is replaced whole."""
 
     title: Line | None = None
     severity: str | None = None
     recommendation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)] | None = None
-    observation_ids: list[UUID] | None = Field(default=None, max_length=500)
     quotes: list[QuoteIn] | None = Field(default=None, max_length=50)
 
     @field_validator("severity", mode="after")

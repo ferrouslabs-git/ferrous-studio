@@ -341,17 +341,9 @@ def rank_insights(insights: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The order insights are listed in, on the tab and in the public report.
 
     Each insight is a dict with at least ``severity`` ("high", "medium", "low"
-    or ""), ``reach`` (how many participants any of its observations was seen
-    with) and ``created_at`` (a datetime).
-
-    Severity first: the team's judgement of how much a problem matters
-    outranks a head count, so a high-severity problem seen with one person
-    comes before a medium one seen with everyone. Within a severity, the
-    problem seen with more participants comes first; then the older insight,
-    so the order is stable. An insight with no severity comes last.
+    or "") and ``created_at`` (a datetime). Most severe first; within a
+    severity the older insight first, so the order is stable. An insight with
+    no severity comes last.
     """
     unrated = len(SEVERITY_RANK)
-    return sorted(
-        insights,
-        key=lambda i: (SEVERITY_RANK.get(i.get("severity") or "", unrated), -i["reach"], i["created_at"]),
-    )
+    return sorted(insights, key=lambda i: (SEVERITY_RANK.get(i.get("severity") or "", unrated), i["created_at"]))

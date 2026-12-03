@@ -220,15 +220,14 @@ class Observation(Base):
 
 
 class Insight(Base):
-    """A finding: observations grouped under one statement of what they mean,
-    with a recommended fix, quotes from participants that support it and at
-    most one video clip.
+    """A finding: what it is, how severe, a recommended fix, quotes from
+    participants that support it, at most one video clip and any number of
+    annotated screenshots.
 
-    ``observation_ids`` and the quotes' ``participant_id`` are ids as strings,
-    like ``Observation.participant_ids``; one removed since simply drops out.
-    The clip is an object in the documents bucket (``clip_key``), uploaded
-    from the browser, never held in the database: a clip is far beyond the
-    2 MB a study file may be."""
+    The quotes' ``participant_id`` are ids as strings, like
+    ``Observation.participant_ids``. The clip and the screenshots are objects
+    in the documents bucket, uploaded from the browser, never held in the
+    database: a clip is far beyond the 2 MB a study file may be."""
 
     __tablename__ = "usability_insights"
 
@@ -238,12 +237,13 @@ class Insight(Base):
     title = Column(Text, nullable=False)
     severity = Column(String(16), nullable=True)  # high | medium | low
     recommendation = Column(Text, nullable=True)
-    observation_ids = Column(JSONB, nullable=False, default=list)
     quotes = Column(JSONB, nullable=False, default=list)  # [{"text": ..., "participant_id": ... | None}]
     clip_key = Column(String(1024), nullable=True)
     clip_name = Column(String(255), nullable=True)
     clip_type = Column(String(64), nullable=True)
     clip_size = Column(Integer, nullable=True)
+    #: [{"id", "key", "name", "type", "size"}], in the order they were added.
+    screenshots = Column(JSONB, nullable=False, default=list)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

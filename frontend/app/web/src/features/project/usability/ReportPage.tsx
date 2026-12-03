@@ -4,7 +4,7 @@
 // link is the proof. It shows the snapshot taken when the report was last
 // generated, with participants by code only. Clips play from short-lived
 // storage links signed when the page loads.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { errorMessage } from "../../../core/api";
 import { formatDate } from "../../../core/format";
@@ -118,16 +118,11 @@ export function ReportPage() {
                 <span className="ureport-num">{n + 1}</span>
                 <h3>{insight.title}</h3>
               </div>
-              <div className="ureport-tags">
-                {insight.severity && (
+              {insight.severity && (
+                <div className="ureport-tags">
                   <span className={`badge usab-sev usab-sev-${insight.severity}`}>{SEVERITY_LABEL[insight.severity]}</span>
-                )}
-                {report.participants > 0 && (
-                  <span className="badge muted">
-                    Seen with {insight.reach} of {report.participants} participants
-                  </span>
-                )}
-              </div>
+                </div>
+              )}
 
               {insight.recommendation && (
                 <div className="ureport-reco">
@@ -138,18 +133,6 @@ export function ReportPage() {
 
               <div className={insight.clip?.url ? "ureport-cols" : undefined}>
                 <div>
-                  {insight.observations.length > 0 && (
-                    <>
-                      <h4>What we saw</h4>
-                      <ul className="ureport-list">
-                        {insight.observations.map((o, i) => (
-                          <li key={i}>
-                            {o.text} <span className="muted">· {o.task} · {o.count} of {report.participants}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
                   {insight.quotes.length > 0 && (
                     <>
                       <h4>In their words</h4>
@@ -165,10 +148,47 @@ export function ReportPage() {
                   <video className="usab-clip" controls preload="metadata" src={insight.clip.url} aria-label={insight.clip.name} />
                 )}
               </div>
+              {insight.screenshots.some((s) => s.url) && (
+                <div className="ureport-shots">
+                  {insight.screenshots.map((s, i) => s.url && <Shot key={i} url={s.url} name={s.name} />)}
+                </div>
+              )}
             </li>
           ))}
         </ol>
       </section>
     </main>
   );
+}
+
+/**
+ * A screenshot, fetched and drawn into a canvas. Not an <img src>: the link is
+ * on the storage host, which the app's CSP (`img-src 'self' data:`) refuses,
+ * while `connect-src` allows the fetch. It also prints like an image.
+ */
+function Shot({ url, name }: { url: string; name: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let bitmap: ImageBitmap | null = null;
+    let live = true;
+    fetch(url)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((blob) => createImageBitmap(blob))
+      .then((b) => {
+        bitmap = b;
+        const canvas = ref.current;
+        if (!live || !canvas) return;
+        canvas.width = b.width;
+        canvas.height = b.height;
+        canvas.getContext("2d")?.drawImage(b, 0, 0);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+      bitmap?.close();
+    };
+  }, [url]);
+  if (failed) return <p className="muted">{name} could not be loaded.</p>;
+  return <canvas ref={ref} className="ureport-shot" role="img" aria-label={name} />;
 }

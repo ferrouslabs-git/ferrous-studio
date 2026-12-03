@@ -17,7 +17,7 @@ under it:
 | Observation capture | One capture per participant: the script to read, and per task a stopwatch, error count, outcome, the study's observations to tick (or add to) and notes |
 | Observations | The study across its participants: observations against participants, the measures with their averages, and the word choices |
 | Answers | What participants typed in answer to each task's question, task by task |
-| Insights & recommendations | Observations grouped into insights, each with a severity, a recommended fix, supporting quotes and a video clip; and the public report generated from them |
+| Insights & recommendations | The study's insights, each with a severity, a recommended fix, supporting quotes, a video clip and annotated screenshots; and the public report generated from them |
 
 There is no separate "test" object. To reuse or adjust a protocol, a consent
 form, tasks or a script, **clone** the study: the copy has the content and
@@ -67,11 +67,13 @@ password (see below).
    with and how many. Answers shows the participants' free-text answers per
    task. Observations, measures and answers export as CSV, and an agent reads
    all of it through `get_study_insights` to write a findings report.
-7. On Insights & recommendations, group the observations into insights (each
-   ungrouped one offers *Group into…*, or a new insight), and give each a
-   severity, a recommendation, quotes (attributed to a participant code or
-   none) and a clip. *Generate public report* gives a `/report/<token>` link to
-   send the client.
+7. Write up insights with *Add insight*, in the tab bar of Observations,
+   Answers and Insights & recommendations. It opens the insight drawer:
+   the insight, a severity, a recommendation, quotes (attributed to a
+   participant code or none), a clip and screenshots (captured from a tab,
+   pasted, dropped or chosen, then annotated). An insight stands on its own;
+   it does not link to observations. Insights & recommendations lists them,
+   and *Generate public report* gives a `/report/<token>` link to send the client.
 
 ## The public report
 
@@ -84,13 +86,15 @@ password (see below).
   P2... It still works after the study is closed: a report is read after the round.
 - **No sign-in.** `/studio/usability/report/{token}` finds the study with a
   cross-account read, then adopts its organisation, like the participant page.
-- **Clips** are MP4, WebM or MOV, up to 200 MB, uploaded straight to the
-  documents bucket (`usability-clips/<account>/<study>/<insight>/...`) and
-  confirmed (size, type and first bytes checked). They play from presigned
-  links signed per request. A clip object is deleted only when neither an
-  insight nor the published snapshot points at it; deleting the study deletes
-  them all. Without `DOCUMENTS_BUCKET` clips cannot be added.
-- **Order:** `rank_insights` in `content.py` orders both the tab and the report.
+- **Media.** A clip (MP4, WebM or MOV, up to 200 MB) and up to 20 screenshots
+  (PNG, JPEG or WebP, up to 10 MB; the annotation editor saves PNG) go
+  straight to the documents bucket (`usability-insights/<account>/<study>/<insight>/...`)
+  and are confirmed (size, type and first bytes checked). Links are presigned
+  per request. Screenshots are fetched and drawn into a canvas, never an
+  `<img>`: the CSP refuses images from the bucket's host. An object is deleted
+  only when neither an insight nor the published snapshot points at it;
+  deleting the study deletes them all. Without `DOCUMENTS_BUCKET` media cannot be added.
+- **Order:** `rank_insights` in `content.py` orders both the tab and the report: most severe first, then oldest.
 
 ## Booking and the moderator's calendar
 
@@ -139,7 +143,7 @@ default consent form covers it.
 | Part | Where |
 |---|---|
 | Tables | `backend/app/studio/usability/models.py`, migrations `c3e8a5f1d620`, `a6d3f9c2e481`, `b8e2d4f6a913` (booking), `b2f6d9a4e317` (insights, report) |
-| Insights, clips, public report | `insights.py`; `StudyFindings.tsx`, `ReportPage.tsx` (route `/report/:token`); tests `test_usability_insights.py` |
+| Insights, media, public report | `insights.py`, migrations `b2f6d9a4e317`, `d4a7c2e9f150`; `InsightDrawer.tsx`, `StudyFindings.tsx`, `ReportPage.tsx` (route `/report/:token`); tests `test_usability_insights.py` |
 | Booking rules, emails, calendar | `booking_service.py`, `calendar.py`; routes in `booking.py` |
 | Booking page | `BookingPage.tsx`, route `/book/:token`; the Emails and Slots sections are `StudyEmails.tsx`, `StudySlots.tsx` |
 | Content rules (what a participant may see, the averages, the defaults) | `backend/app/studio/usability/content.py` |

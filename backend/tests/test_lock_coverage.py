@@ -80,6 +80,7 @@ EXEMPT = {
     "mark_usability_observation", "unmark_usability_observation",
     "add_usability_insight", "update_usability_insight", "delete_usability_insight",
     "request_usability_clip_upload", "confirm_usability_clip", "remove_usability_clip",
+    "request_usability_screenshot_upload", "confirm_usability_screenshot", "remove_usability_screenshot",
     "publish_usability_report", "unpublish_usability_report",
     # The same studies, written by an agent through a board token.
     "create_usability_study_for_agent", "import_usability_study_for_agent", "update_usability_study_for_agent",

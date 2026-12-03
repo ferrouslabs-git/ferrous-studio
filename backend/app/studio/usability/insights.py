@@ -1,9 +1,10 @@
 """Insights and recommendations, and the public findings report.
 
-An **insight** groups a study's observations under one statement of what they
-mean, with a recommended fix, quotes from participants that support it and at
-most one video clip. The clip goes from the browser straight to the documents
-bucket (a presigned PUT) and is confirmed afterwards, like a project document.
+An **insight** is one finding of the study, written up: what it is, how
+severe, a recommended fix, quotes from participants that support it, at most
+one video clip and any number of annotated screenshots. Clips and screenshots
+go from the browser straight to the documents bucket (a presigned PUT) and are
+confirmed afterwards, like a project document; the row only holds their keys.
 
 The **public report** is a snapshot of the insights, built when it is
 generated and kept on the study (``Study.report``), so the team can keep
@@ -14,8 +15,8 @@ study's organisation, so row-level security confines everything after. It
 names participants by code only (P1, P2...), never by name or company, and it
 keeps working after the study is closed: a report is read after the round.
 
-A clip object is deleted only once nothing points at it: not an insight, and
-not the published snapshot (``_release_clips``).
+A media object is deleted only once nothing points at it: not an insight, and
+not the published snapshot (``_release``).
 
 Every editor route needs ``data:write`` like the rest of the usability routes,
 and none takes the project lock (lineage state, like the board).
@@ -40,41 +41,82 @@ from ..common import adopt_account_scope, allow_cross_account, get_project
 from ..documents import sanitise_filename
 from ..models import utc_now
 from . import content as rules
-from .models import Insight, Observation, Study
+from .models import Insight, Study
 from .routes import BASE, _insights, _organisation_name, _participants, _study
 from .schemas import ClipConfirm, ClipRequest, InsightWrite
 
 router = APIRouter()
 report_router = APIRouter(prefix="/usability/report")
 
-#: A clip is a short excerpt of a session recording, not the recording.
-MAX_CLIP_BYTES = 200 * 1024 * 1024
 
-#: What a clip may be, and how its first bytes must look. MP4 and QuickTime
-#: carry "ftyp" at offset 4; WebM is an EBML document.
-CLIP_TYPES: dict[str, tuple[str, ...]] = {"video/mp4": ("mp4", "m4v"), "video/webm": ("webm",), "video/quicktime": ("mov",)}
+class _Kind:
+    """What one kind of media may be: its types (with extensions), how its
+    first bytes must look, and how large it may be."""
+
+    def __init__(self, noun: str, rule: str, types: dict[str, tuple[str, ...]], max_bytes: int, signatures: dict[str, Any]):
+        self.noun = noun
+        self.rule = rule
+        self.types = types
+        self.max_bytes = max_bytes
+        self.signatures = signatures
+
+    def resolve(self, filename: str, content_type: str) -> str:
+        content_type = (content_type or "").split(";")[0].strip().lower()
+        extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        for allowed, extensions in self.types.items():
+            if content_type == allowed or (not content_type and extension in extensions):
+                return allowed
+        raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=self.rule)
+
+    def looks_right(self, content_type: str, head: bytes) -> bool:
+        return self.signatures[content_type](head)
 
 
-def _clip_looks_right(content_type: str, head: bytes) -> bool:
-    if content_type == "video/webm":
-        return head.startswith(b"\x1a\x45\xdf\xa3")
-    return head[4:8] == b"ftyp"
+#: A clip is a short excerpt of a session recording, not the recording. MP4
+#: and QuickTime carry "ftyp" at offset 4; WebM is an EBML document.
+CLIP = _Kind(
+    "video clip",
+    "A clip must be an MP4, WebM or MOV video",
+    {"video/mp4": ("mp4", "m4v"), "video/webm": ("webm",), "video/quicktime": ("mov",)},
+    200 * 1024 * 1024,
+    {
+        "video/mp4": lambda h: h[4:8] == b"ftyp",
+        "video/quicktime": lambda h: h[4:8] == b"ftyp",
+        "video/webm": lambda h: h.startswith(b"\x1a\x45\xdf\xa3"),
+    },
+)
+
+#: A screenshot, usually the annotation editor's flattened PNG.
+SCREENSHOT = _Kind(
+    "screenshot",
+    "A screenshot must be a PNG, JPEG or WebP image",
+    {"image/png": ("png",), "image/jpeg": ("jpg", "jpeg"), "image/webp": ("webp",)},
+    10 * 1024 * 1024,
+    {
+        "image/png": lambda h: h.startswith(b"\x89PNG"),
+        "image/jpeg": lambda h: h.startswith(b"\xff\xd8\xff"),
+        "image/webp": lambda h: h[:4] == b"RIFF" and h[8:12] == b"WEBP",
+    },
+)
+
+MAX_CLIP_BYTES = CLIP.max_bytes
+MAX_SCREENSHOTS = 20
 
 
-def _clip_prefix(insight: Insight) -> str:
-    return f"usability-clips/{insight.account_id}/{insight.study_id}/{insight.id}/"
+def _prefix(insight: Insight) -> str:
+    return f"usability-insights/{insight.account_id}/{insight.study_id}/{insight.id}/"
 
 
 def _bucket() -> None:
     if not get_settings().documents_bucket:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Clip storage is not configured (DOCUMENTS_BUCKET)",
+            detail="Media storage is not configured (DOCUMENTS_BUCKET)",
         )
 
 
-def _clip_url(key: str, name: str, content_type: str) -> str | None:
-    """A short-lived link that plays the clip inline. None without a bucket."""
+def _media_url(key: str, name: str, content_type: str) -> str | None:
+    """A short-lived link to the object, served inline. None without a bucket."""
     if not get_settings().documents_bucket:
         return None
     return storage.presign_get(key, name, get_settings().presign_ttl_seconds, inline_as=content_type)
@@ -107,88 +149,78 @@ async def _insight(db: AsyncSession, study: Study, insight_id: UUID, *, lock: bo
     return insight
 
 
-def _reach(insight: Insight, observations: dict[str, dict[str, Any]]) -> list[str]:
-    """The participants any of the insight's observations was seen with, once each."""
-    seen: set[str] = set()
-    for oid in insight.observation_ids or []:
-        seen.update(observations.get(oid, {}).get("participant_ids", []))
-    return sorted(seen)
+def _keys(insight: Insight) -> set[str]:
+    keys = {s["key"] for s in insight.screenshots or []}
+    if insight.clip_key:
+        keys.add(insight.clip_key)
+    return keys
 
 
-def _insight_out(insight: Insight, observations: dict[str, dict[str, Any]], codes: dict[str, str]) -> dict[str, Any]:
-    reach = [pid for pid in _reach(insight, observations) if pid in codes]
+def _insight_out(insight: Insight, codes: dict[str, str]) -> dict[str, Any]:
     clip = None
     if insight.clip_key:
         clip = {
             "name": insight.clip_name,
             "type": insight.clip_type,
             "size": insight.clip_size,
-            "url": _clip_url(insight.clip_key, insight.clip_name or "clip", insight.clip_type or "video/mp4"),
+            "url": _media_url(insight.clip_key, insight.clip_name or "clip", insight.clip_type or "video/mp4"),
         }
     return {
         "id": insight.id,
         "title": insight.title,
         "severity": insight.severity or "",
         "recommendation": insight.recommendation or "",
-        # an observation deleted since drops out
-        "observation_ids": [oid for oid in insight.observation_ids or [] if oid in observations],
         "quotes": [
             {"text": q.get("text", ""), "participant_id": q.get("participant_id"),
              "code": codes.get(q.get("participant_id") or "", "")}
             for q in insight.quotes or []
         ],
-        "reach": len(reach),
-        "seen_by": sorted((codes[pid] for pid in reach), key=_code_order),
         "clip": clip,
+        "screenshots": [
+            {"id": s["id"], "name": s["name"], "type": s["type"], "url": _media_url(s["key"], s["name"], s["type"])}
+            for s in insight.screenshots or []
+        ],
         "created_at": insight.created_at,
     }
-
-
-def _code_order(code: str) -> tuple[int, str]:
-    digits = code[1:]
-    return (int(digits), code) if digits.isdigit() else (1 << 30, code)
 
 
 # ── the snapshot ────────────────────────────────────────────────────────────
 
 
-def _build_report(study: Study, data: dict[str, Any], insights: list[dict[str, Any]], rows: dict[str, Insight]) -> dict[str, Any]:
+def _build_report(study: Study, data: dict[str, Any], rows: list[Insight]) -> dict[str, Any]:
     """What the public report shows, from the insights as they are now.
 
     Deterministic, so comparing it with the stored snapshot says whether the
-    report is behind. Participants appear by code only."""
-    observations = {str(o["id"]): o for o in data["observations"]}
+    report is behind. Participants appear by code only. Media are kept as
+    keys; the public route signs a fresh link for each on every read."""
+    codes = {str(p["id"]): p["code"] for p in data["participants"]}
     titles = {t["id"]: t["title"] for t in data["tasks"]}
+    order = [t["id"] for t in data["tasks"]]
     people = data["participants"]
+    by_id = {str(r.id): r for r in rows}
 
-    def task_label(task_id: str | None) -> str:
-        if task_id is None or task_id not in titles:
-            return "General"
-        index = [t["id"] for t in data["tasks"]].index(task_id) + 1
+    def task_label(task_id: str) -> str:
+        index = order.index(task_id) + 1
         return f"Task {index}" + (f": {titles[task_id]}" if titles[task_id] else "")
 
-    out_insights = []
-    for item in rules.rank_insights(insights):
-        row = rows[str(item["id"])]
-        out_insights.append(
+    ranked = rules.rank_insights(
+        [{"id": str(r.id), "severity": r.severity or "", "created_at": r.created_at} for r in rows]
+    )
+    out = []
+    for item in ranked:
+        row = by_id[item["id"]]
+        out.append(
             {
-                "id": str(item["id"]),
-                "title": item["title"],
-                "severity": item["severity"],
-                "recommendation": item["recommendation"],
-                "reach": item["reach"],
-                "observations": [
-                    {
-                        "text": observations[oid]["text"],
-                        "task": task_label(observations[oid]["task_id"]),
-                        "count": len(observations[oid]["seen_by"]),
-                    }
-                    for oid in item["observation_ids"]
+                "id": item["id"],
+                "title": row.title,
+                "severity": row.severity or "",
+                "recommendation": row.recommendation or "",
+                "quotes": [
+                    {"text": q["text"], "code": codes.get(q.get("participant_id") or "", "")}
+                    for q in row.quotes or [] if q.get("text")
                 ],
-                "quotes": [{"text": q["text"], "code": q["code"]} for q in item["quotes"] if q["text"]],
-                "clip": (
-                    {"key": row.clip_key, "name": row.clip_name, "type": row.clip_type} if row.clip_key else None
-                ),
+                "clip": {"key": row.clip_key, "name": row.clip_name, "type": row.clip_type} if row.clip_key else None,
+                "screenshots": [{"key": s["key"], "name": s["name"], "type": s["type"]} for s in row.screenshots or []],
             }
         )
     return {
@@ -206,41 +238,42 @@ def _build_report(study: Study, data: dict[str, Any], insights: list[dict[str, A
             }
             for m in data["metrics"]
         ],
-        "insights": out_insights,
+        "insights": out,
     }
 
 
 def _report_keys(report: dict[str, Any] | None) -> set[str]:
-    return {i["clip"]["key"] for i in (report or {}).get("insights", []) if i.get("clip")}
+    keys: set[str] = set()
+    for item in (report or {}).get("insights", []):
+        if item.get("clip"):
+            keys.add(item["clip"]["key"])
+        keys.update(s["key"] for s in item.get("screenshots", []))
+    return keys
 
 
-async def _release_clips(db: AsyncSession, study: Study, keys: set[str]) -> None:
-    """Delete the clip objects among ``keys`` that nothing points at any more."""
+async def _release(db: AsyncSession, study: Study, keys: set[str]) -> None:
+    """Delete the media objects among ``keys`` that nothing points at any more."""
     if not keys or not get_settings().documents_bucket:
         return
-    in_use = {i.clip_key for i in await _rows(db, study) if i.clip_key} | _report_keys(study.report)
+    in_use = set().union(*(_keys(i) for i in await _rows(db, study))) | _report_keys(study.report)
     for key in keys - in_use:
         await storage.delete_object(key)
 
 
 async def _listing(db: AsyncSession, study: Study) -> dict[str, Any]:
     data = await _insights(db, study)
-    observations = {str(o["id"]): o for o in data["observations"]}
     codes = {str(p["id"]): p["code"] for p in data["participants"]}
     rows = await _rows(db, study)
-    insights = rules.rank_insights([_insight_out(i, observations, codes) for i in rows])
+    insights = rules.rank_insights([_insight_out(i, codes) for i in rows])
     report = None
     if study.report_token:
-        fresh = _build_report(study, data, insights, {str(i.id): i for i in rows})
         report = {
             "token": study.report_token,
             "published_at": study.report_published_at,
-            "stale": fresh != study.report,
+            "stale": _build_report(study, data, rows) != study.report,
         }
     return {
         "insights": insights,
-        "observations": data["observations"],
-        "tasks": data["tasks"],
         "participants": [{"id": p["id"], "code": p["code"]} for p in data["participants"]],
         "report": report,
     }
@@ -256,7 +289,7 @@ async def list_usability_insights(
     ctx: ScopeContext = Depends(require_permission("data:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """The insights in report order, the observations they group, and
+    """The insights in report order, the participants quotes may name, and
     whether the public report is shared and up to date."""
     return await _listing(db, await _study(db, await get_project(db, project_id, ctx), study_id))
 
@@ -271,23 +304,6 @@ async def _apply(db: AsyncSession, study: Study, insight: Insight, payload: Insi
         insight.severity = payload.severity or None
     if "recommendation" in sent:
         insight.recommendation = payload.recommendation or None
-    if "observation_ids" in sent:
-        known = {
-            str(i)
-            for i in (
-                await db.execute(
-                    select(Observation.id).where(
-                        Observation.study_id == study.id, Observation.account_id == study.account_id
-                    )
-                )
-            ).scalars()
-        }
-        wanted = list(dict.fromkeys(str(i) for i in payload.observation_ids or []))
-        if not set(wanted) <= known:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Every observation must belong to this study"
-            )
-        insight.observation_ids = wanted
     if "quotes" in sent:
         people = {str(p.id) for p in await _participants(db, study)}
         quotes = []
@@ -311,15 +327,17 @@ async def add_usability_insight(
     ctx: ScopeContext = Depends(require_permission("data:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    """The listing comes back with ``created`` naming the new insight, so its
+    clip and screenshots can be uploaded to it next."""
     study = await _study(db, await get_project(db, project_id, ctx), study_id)
     if not payload.title:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Say what the insight is")
     insight = Insight(id=uuid4(), account_id=study.account_id, study_id=study.id, title=payload.title,
-                      observation_ids=[], quotes=[])
+                      quotes=[], screenshots=[])
     await _apply(db, study, insight, payload)
     db.add(insight)
     await db.flush()
-    out = await _listing(db, study)
+    out = {**await _listing(db, study), "created": insight.id}
     await db.commit()
     return out
 
@@ -333,8 +351,8 @@ async def update_usability_insight(
     ctx: ScopeContext = Depends(require_permission("data:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Only the fields sent change. ``observation_ids`` and ``quotes`` are
-    replaced whole, so the row is locked while they are."""
+    """Only the fields sent change; ``quotes`` is replaced whole, so the row
+    is locked while it is."""
     study = await _study(db, await get_project(db, project_id, ctx), study_id)
     insight = await _insight(db, study, insight_id, lock=True)
     await _apply(db, study, insight, payload)
@@ -352,56 +370,33 @@ async def delete_usability_insight(
     ctx: ScopeContext = Depends(require_permission("data:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Its observations stay; they are only ungrouped. Its clip goes unless
-    the published report still shows it."""
+    """Its clip and screenshots go too, unless the published report still shows them."""
     study = await _study(db, await get_project(db, project_id, ctx), study_id)
     insight = await _insight(db, study, insight_id)
-    key = insight.clip_key
+    keys = _keys(insight)
     await db.delete(insight)
     await db.flush()
-    if key:
-        await _release_clips(db, study, {key})
+    await _release(db, study, keys)
     out = await _listing(db, study)
     await db.commit()
     return out
 
 
-# ── the clip ────────────────────────────────────────────────────────────────
+# ── media: the clip and the screenshots ─────────────────────────────────────
 
 
-def _clip_type(filename: str, content_type: str) -> str:
-    content_type = (content_type or "").split(";")[0].strip().lower()
-    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    for allowed, extensions in CLIP_TYPES.items():
-        if content_type == allowed or (not content_type and extension in extensions):
-            return allowed
-    raise HTTPException(
-        status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="A clip must be an MP4, WebM or MOV video"
-    )
-
-
-@router.post(f"{BASE}/studies/{{study_id}}/findings/{{insight_id}}/clip")
-async def request_usability_clip_upload(
-    project_id: UUID,
-    study_id: UUID,
-    insight_id: UUID,
-    payload: ClipRequest,
-    ctx: ScopeContext = Depends(require_permission("data:write")),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
-    """Where the browser PUTs the clip. Nothing changes until it is confirmed,
-    so the insight keeps its current clip if the upload is abandoned."""
+def _ticket(insight: Insight, kind: _Kind, payload: ClipRequest) -> dict[str, Any]:
+    """Where the browser PUTs the file. Nothing changes until it is confirmed,
+    so an abandoned upload leaves the insight as it was."""
     _bucket()
-    study = await _study(db, await get_project(db, project_id, ctx), study_id)
-    insight = await _insight(db, study, insight_id)
-    if payload.size_bytes > MAX_CLIP_BYTES:
+    if payload.size_bytes > kind.max_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"A clip may be at most {MAX_CLIP_BYTES // (1024 * 1024)} MB",
+            detail=f"That file is over {kind.max_bytes // (1024 * 1024)} MB",
         )
     filename = sanitise_filename(payload.filename)
-    content_type = _clip_type(filename, payload.content_type)
-    key = f"{_clip_prefix(insight)}{uuid4()}/{filename}"
+    content_type = kind.resolve(filename, payload.content_type)
+    key = f"{_prefix(insight)}{uuid4()}/{filename}"
     ttl = get_settings().presign_ttl_seconds
     return {
         "key": key,
@@ -414,6 +409,38 @@ async def request_usability_clip_upload(
     }
 
 
+async def _verify(insight: Insight, kind: _Kind, payload: ClipConfirm) -> tuple[str, int]:
+    """Check the upload is the file that was asked for. Returns its type and size."""
+    _bucket()
+    # The key comes back from the browser: it may only name this insight's own uploads.
+    if not payload.key.startswith(_prefix(insight)) or ".." in payload.key:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="That is not this insight's upload")
+    try:
+        info = await storage.head_object(payload.key)
+    except storage.ObjectMissing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The upload has not completed") from None
+    content_type = kind.resolve(payload.filename, payload.content_type)
+    stored = (info.content_type or "").split(";")[0].strip().lower()
+    head = await storage.read_object(payload.key, (0, 15))
+    if info.size > kind.max_bytes or stored != content_type or not kind.looks_right(content_type, head):
+        await storage.delete_object(payload.key)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"The upload is not a {kind.noun}")
+    return content_type, info.size
+
+
+@router.post(f"{BASE}/studies/{{study_id}}/findings/{{insight_id}}/clip")
+async def request_usability_clip_upload(
+    project_id: UUID,
+    study_id: UUID,
+    insight_id: UUID,
+    payload: ClipRequest,
+    ctx: ScopeContext = Depends(require_permission("data:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    study = await _study(db, await get_project(db, project_id, ctx), study_id)
+    return _ticket(await _insight(db, study, insight_id), CLIP, payload)
+
+
 @router.post(f"{BASE}/studies/{{study_id}}/findings/{{insight_id}}/clip/confirm")
 async def confirm_usability_clip(
     project_id: UUID,
@@ -423,32 +450,19 @@ async def confirm_usability_clip(
     ctx: ScopeContext = Depends(require_permission("data:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Check the upload is the file that was asked for, then make it the
-    insight's clip. The previous clip goes unless the report still shows it."""
-    _bucket()
+    """Make the upload the insight's clip. The previous clip goes unless the
+    report still shows it."""
     study = await _study(db, await get_project(db, project_id, ctx), study_id)
     insight = await _insight(db, study, insight_id, lock=True)
-    # The key comes back from the browser: it may only name this insight's own uploads.
-    if not payload.key.startswith(_clip_prefix(insight)) or ".." in payload.key:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="That is not this insight's upload")
-    try:
-        info = await storage.head_object(payload.key)
-    except storage.ObjectMissing:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The upload has not completed") from None
-    content_type = _clip_type(payload.filename, payload.content_type)
-    stored = (info.content_type or "").split(";")[0].strip().lower()
-    head = await storage.read_object(payload.key, (0, 11))
-    if info.size > MAX_CLIP_BYTES or stored != content_type or not _clip_looks_right(content_type, head):
-        await storage.delete_object(payload.key)
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The upload is not a video clip")
+    content_type, size = await _verify(insight, CLIP, payload)
     previous = insight.clip_key
     insight.clip_key = payload.key
     insight.clip_name = sanitise_filename(payload.filename)
     insight.clip_type = content_type
-    insight.clip_size = info.size
+    insight.clip_size = size
     await db.flush()
     if previous and previous != payload.key:
-        await _release_clips(db, study, {previous})
+        await _release(db, study, {previous})
     out = await _listing(db, study)
     await db.commit()
     return out
@@ -469,7 +483,78 @@ async def remove_usability_clip(
     insight.clip_size = None
     await db.flush()
     if previous:
-        await _release_clips(db, study, {previous})
+        await _release(db, study, {previous})
+    out = await _listing(db, study)
+    await db.commit()
+    return out
+
+
+@router.post(f"{BASE}/studies/{{study_id}}/findings/{{insight_id}}/screenshots")
+async def request_usability_screenshot_upload(
+    project_id: UUID,
+    study_id: UUID,
+    insight_id: UUID,
+    payload: ClipRequest,
+    ctx: ScopeContext = Depends(require_permission("data:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    study = await _study(db, await get_project(db, project_id, ctx), study_id)
+    insight = await _insight(db, study, insight_id)
+    if len(insight.screenshots or []) >= MAX_SCREENSHOTS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"An insight can have at most {MAX_SCREENSHOTS} screenshots",
+        )
+    return _ticket(insight, SCREENSHOT, payload)
+
+
+@router.post(f"{BASE}/studies/{{study_id}}/findings/{{insight_id}}/screenshots/confirm")
+async def confirm_usability_screenshot(
+    project_id: UUID,
+    study_id: UUID,
+    insight_id: UUID,
+    payload: ClipConfirm,
+    ctx: ScopeContext = Depends(require_permission("data:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Add the upload to the insight's screenshots, after any it already has."""
+    study = await _study(db, await get_project(db, project_id, ctx), study_id)
+    insight = await _insight(db, study, insight_id, lock=True)
+    shots = list(insight.screenshots or [])
+    if any(s["key"] == payload.key for s in shots):
+        return await _listing(db, study)
+    if len(shots) >= MAX_SCREENSHOTS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"An insight can have at most {MAX_SCREENSHOTS} screenshots",
+        )
+    content_type, size = await _verify(insight, SCREENSHOT, payload)
+    shots.append(
+        {"id": str(uuid4()), "key": payload.key, "name": sanitise_filename(payload.filename),
+         "type": content_type, "size": size}
+    )
+    insight.screenshots = shots
+    await db.flush()
+    out = await _listing(db, study)
+    await db.commit()
+    return out
+
+
+@router.delete(f"{BASE}/studies/{{study_id}}/findings/{{insight_id}}/screenshots/{{screenshot_id}}")
+async def remove_usability_screenshot(
+    project_id: UUID,
+    study_id: UUID,
+    insight_id: UUID,
+    screenshot_id: str,
+    ctx: ScopeContext = Depends(require_permission("data:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    study = await _study(db, await get_project(db, project_id, ctx), study_id)
+    insight = await _insight(db, study, insight_id, lock=True)
+    gone = {s["key"] for s in insight.screenshots or [] if s["id"] == screenshot_id}
+    insight.screenshots = [s for s in insight.screenshots or [] if s["id"] != screenshot_id]
+    await db.flush()
+    await _release(db, study, gone)
     out = await _listing(db, study)
     await db.commit()
     return out
@@ -488,18 +573,13 @@ async def publish_usability_report(
     """Generate the public report, or bring a shared one up to date. The link
     stays the same when it is updated."""
     study = await _study(db, await get_project(db, project_id, ctx), study_id)
-    rows = await _rows(db, study)
-    data = await _insights(db, study)
-    observations = {str(o["id"]): o for o in data["observations"]}
-    codes = {str(p["id"]): p["code"] for p in data["participants"]}
-    insights = rules.rank_insights([_insight_out(i, observations, codes) for i in rows])
     before = _report_keys(study.report)
-    study.report = _build_report(study, data, insights, {str(i.id): i for i in rows})
+    study.report = _build_report(study, await _insights(db, study), await _rows(db, study))
     study.report_published_at = utc_now()
     if not study.report_token:
         study.report_token = secrets.token_urlsafe(32)
     await db.flush()
-    await _release_clips(db, study, before)
+    await _release(db, study, before)
     out = await _listing(db, study)
     await db.commit()
     return out
@@ -519,22 +599,26 @@ async def unpublish_usability_report(
     study.report = None
     study.report_published_at = None
     await db.flush()
-    await _release_clips(db, study, before)
+    await _release(db, study, before)
     out = await _listing(db, study)
     await db.commit()
     return out
 
 
 async def release_study_clips(db: AsyncSession, study: Study) -> None:
-    """Every clip object a study holds, for when the study is deleted."""
+    """Every media object a study holds, for when the study is deleted."""
     if not get_settings().documents_bucket:
         return
-    keys = {i.clip_key for i in await _rows(db, study) if i.clip_key} | _report_keys(study.report)
+    keys = set().union(*(_keys(i) for i in await _rows(db, study))) | _report_keys(study.report)
     for key in keys:
         await storage.delete_object(key)
 
 
 # ── the public report: no sign-in, the token is the proof ───────────────────
+
+
+def _signed(media: dict[str, Any]) -> dict[str, Any]:
+    return {"name": media["name"], "type": media["type"], "url": _media_url(media["key"], media["name"], media["type"])}
 
 
 @report_router.get("/{token}", include_in_schema=False)
@@ -552,11 +636,8 @@ async def usability_report(token: str, db: AsyncSession = Depends(get_db)) -> di
         "insights": [
             {
                 **item,
-                "clip": (
-                    {"name": item["clip"]["name"], "type": item["clip"]["type"],
-                     "url": _clip_url(item["clip"]["key"], item["clip"]["name"], item["clip"]["type"])}
-                    if item.get("clip") else None
-                ),
+                "clip": _signed(item["clip"]) if item.get("clip") else None,
+                "screenshots": [_signed(s) for s in item.get("screenshots", [])],
             }
             for item in report.get("insights", [])
         ],

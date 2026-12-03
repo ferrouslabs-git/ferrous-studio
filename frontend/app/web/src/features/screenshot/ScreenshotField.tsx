@@ -18,7 +18,8 @@ export interface ScreenshotItem {
   file: File;
   /** Drawn into a thumbnail canvas; owned here and closed on removal. */
   bitmap: ImageBitmap;
-  status: "queued" | "uploading" | "done" | "failed";
+  /** "saved": already stored and still removable (an insight's screenshots). */
+  status: "queued" | "uploading" | "done" | "failed" | "saved";
   error?: string;
 }
 
@@ -27,9 +28,12 @@ export function ScreenshotField({
   disabled,
   onAdd,
   onRemove,
+  note = true,
 }: {
   items: ScreenshotItem[];
   disabled?: boolean;
+  /** The line under the buttons about how capture works. */
+  note?: boolean;
   onAdd: (file: File, bitmap: ImageBitmap) => void;
   onRemove: (id: string) => void;
 }) {
@@ -110,7 +114,7 @@ export function ScreenshotField({
         </div>
       )}
 
-      {!disabled && (
+      {!disabled && note && (
         <span className="shot-note">
           {canCapture
             ? "Captures what is on screen, so scroll to the problem in the other tab first. You can also paste or drop an image."
@@ -200,7 +204,7 @@ function Thumb({ item, onView, onRemove }: { item: ScreenshotItem; onView: () =>
           ×
         </button>
       )}
-      {item.status !== "queued" && <span className="shot-thumb-state">{item.status}</span>}
+      {item.status !== "queued" && item.status !== "saved" && <span className="shot-thumb-state">{item.status}</span>}
     </div>
   );
 }

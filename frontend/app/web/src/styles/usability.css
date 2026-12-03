@@ -222,14 +222,8 @@ a.ustudy-v { color: var(--accent); }
 .usab-answers li span { white-space: pre-wrap; }
 
 /* Insights and recommendations. */
-.usab-finding-obs { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 1.45; }
-.usab-group-select { width: auto; flex: none; max-width: 220px; }
-.usab-insight-head { gap: 8px; flex-wrap: wrap; }
-.usab-insight-title { flex: 1 1 320px; min-width: 0; font-weight: 600; font-size: 14px; }
-.usab-sev-select { width: auto; flex: none; }
-.usab-insight-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
-.usab-insight-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.usab-insight-col .drawer-field { gap: 6px; }
+.usab-add-insight { margin-bottom: 4px; }
+.usab-added { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--good); }
 .usab-quotes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .usab-quotes li { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .usab-quotes blockquote { flex: 1; margin: 0; padding-left: 10px; border-left: 3px solid var(--accent); font-style: italic; line-height: 1.5; white-space: pre-wrap; }
@@ -265,11 +259,14 @@ a.ustudy-v { color: var(--accent); }
 .ureport-quote cite { display: block; margin-top: 2px; font-style: normal; font-size: 12px; color: var(--text-dim); }
 .ureport-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .ureport-cols .usab-clip { margin-top: 16px; }
+.ureport-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 16px; }
+.ureport-shot { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
 @media (max-width: 720px) {
   .ureport { padding: 24px 16px 56px; }
   .ureport-head h1 { padding-right: 0; font-size: 22px; }
   .ureport-print { position: static; margin-top: 12px; }
   .ureport-cols { grid-template-columns: 1fr; }
+  .ureport-shots { grid-template-columns: 1fr; }
 }
 @media print {
   .ureport-print, .ureport .usab-clip { display: none; }
