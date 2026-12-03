@@ -265,6 +265,44 @@ class ObservationWrite(BaseModel):
     participant_ids: list[UUID] | None = None
 
 
+SEVERITIES = ("high", "medium", "low")
+
+
+class QuoteIn(BaseModel):
+    """Something a participant said that supports an insight. Without a
+    participant it is quoted unattributed."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+    participant_id: UUID | None = None
+
+
+class InsightWrite(BaseModel):
+    """Only the fields sent change; ``observation_ids`` and ``quotes`` are replaced whole."""
+
+    title: Line | None = None
+    severity: str | None = None
+    recommendation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)] | None = None
+    observation_ids: list[UUID] | None = Field(default=None, max_length=500)
+    quotes: list[QuoteIn] | None = Field(default=None, max_length=50)
+
+    @field_validator("severity", mode="after")
+    @classmethod
+    def _severity(cls, value: str | None) -> str | None:
+        if value and value not in SEVERITIES:
+            raise ValueError(f"severity must be one of {', '.join(SEVERITIES)}")
+        return value
+
+
+class ClipRequest(BaseModel):
+    filename: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    content_type: str = ""
+    size_bytes: int = Field(gt=0)
+
+
+class ClipConfirm(ClipRequest):
+    key: Annotated[str, StringConstraints(max_length=1024)]
+
+
 # ── the participant page ────────────────────────────────────────────────────
 
 

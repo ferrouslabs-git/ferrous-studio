@@ -69,5 +69,5 @@ export const apiPut = <T>(path: string, body: unknown, opts?: RequestOptions) =>
   request<T>("PUT", path, body, opts);
 export const apiPatch = <T>(path: string, body: unknown, opts?: RequestOptions) =>
   request<T>("PATCH", path, body, opts);
-export const apiDelete = (path: string, opts?: RequestOptions) =>
-  request<void>("DELETE", path, undefined, opts);
+export const apiDelete = <T = void>(path: string, opts?: RequestOptions) =>
+  request<T>("DELETE", path, undefined, opts);

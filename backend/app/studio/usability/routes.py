@@ -439,6 +439,9 @@ async def delete_usability_study(
         await booking.cancel_session(participant, moderator)
     for window in await booking.windows_of(db, study):
         await booking.release(window, moderator)
+    from .insights import release_study_clips  # insights imports this module
+
+    await release_study_clips(db, study)
     await db.delete(study)
     await db.commit()
 

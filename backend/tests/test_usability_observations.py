@@ -1,5 +1,5 @@
 """Usability observations shared across participants, and the free-text
-answers on Study insights.
+answers on Observations.
 
 No database, like the other usability tests: a fake session hands back the
 rows the code asks for.

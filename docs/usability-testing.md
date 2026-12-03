@@ -15,8 +15,9 @@ under it:
 | Slots | When participants can book: the time zone, the gap between slots, windows of time (editable until someone books in one), and the slots they make |
 | Participants | Who takes part, their booking, the test account each uses, and their personal session link |
 | Observation capture | One capture per participant: the script to read, and per task a stopwatch, error count, outcome, the study's observations to tick (or add to) and notes |
-| Study insights | The study across its participants: observations against participants, the measures with their averages, and the word choices |
+| Observations | The study across its participants: observations against participants, the measures with their averages, and the word choices |
 | Answers | What participants typed in answer to each task's question, task by task |
+| Insights & recommendations | Observations grouped into insights, each with a severity, a recommended fix, supporting quotes and a video clip; and the public report generated from them |
 
 There is no separate "test" object. To reuse or adjust a protocol, a consent
 form, tasks or a script, **clone** the study: the copy has the content and
@@ -62,10 +63,34 @@ password (see below).
    the moderator ticks the ones seen again, and anything new is added there
    (ticked for this participant) for the next session to tick in turn.
    General observations, not tied to a task, sit above the session notes.
-6. Study insights collects the round: each observation with who it was seen
+6. Observations collects the round: each observation with who it was seen
    with and how many. Answers shows the participants' free-text answers per
    task. Observations, measures and answers export as CSV, and an agent reads
    all of it through `get_study_insights` to write a findings report.
+7. On Insights & recommendations, group the observations into insights (each
+   ungrouped one offers *Group into…*, or a new insight), and give each a
+   severity, a recommendation, quotes (attributed to a participant code or
+   none) and a clip. *Generate public report* gives a `/report/<token>` link to
+   send the client.
+
+## The public report
+
+- **A snapshot, not live.** Generating it freezes the insights into
+  `usability_studies.report`, so the team can keep drafting while the client
+  holds the link. The tab says when the insights have changed since, and
+  *Update report* republishes to the same link. *Stop sharing* kills the link;
+  generating again gives a new one.
+- **Participants by code only.** No names, roles or companies; quotes carry P1,
+  P2... It still works after the study is closed: a report is read after the round.
+- **No sign-in.** `/studio/usability/report/{token}` finds the study with a
+  cross-account read, then adopts its organisation, like the participant page.
+- **Clips** are MP4, WebM or MOV, up to 200 MB, uploaded straight to the
+  documents bucket (`usability-clips/<account>/<study>/<insight>/...`) and
+  confirmed (size, type and first bytes checked). They play from presigned
+  links signed per request. A clip object is deleted only when neither an
+  insight nor the published snapshot points at it; deleting the study deletes
+  them all. Without `DOCUMENTS_BUCKET` clips cannot be added.
+- **Order:** `rank_insights` in `content.py` orders both the tab and the report.
 
 ## Booking and the moderator's calendar
 
@@ -113,7 +138,8 @@ default consent form covers it.
 
 | Part | Where |
 |---|---|
-| Tables | `backend/app/studio/usability/models.py`, migrations `c3e8a5f1d620`, `a6d3f9c2e481`, `b8e2d4f6a913` (booking) |
+| Tables | `backend/app/studio/usability/models.py`, migrations `c3e8a5f1d620`, `a6d3f9c2e481`, `b8e2d4f6a913` (booking), `b2f6d9a4e317` (insights, report) |
+| Insights, clips, public report | `insights.py`; `StudyFindings.tsx`, `ReportPage.tsx` (route `/report/:token`); tests `test_usability_insights.py` |
 | Booking rules, emails, calendar | `booking_service.py`, `calendar.py`; routes in `booking.py` |
 | Booking page | `BookingPage.tsx`, route `/book/:token`; the Emails and Slots sections are `StudyEmails.tsx`, `StudySlots.tsx` |
 | Content rules (what a participant may see, the averages, the defaults) | `backend/app/studio/usability/content.py` |
@@ -246,5 +272,6 @@ there only after a deploy and a session restart.
 - Choosing the application address from the project's environments (it is a
   plain field on the study, and every participant opens that one address;
   a participant has no address of their own).
-- Sending the session link, recording, and the final report.
+- Sending the session link, and recording (clips are cut elsewhere and uploaded).
+- Insights through the MCP server: an agent can read observations but not yet write insights.
 - Reminder emails before a session, and cancelling a booking from the booking page.

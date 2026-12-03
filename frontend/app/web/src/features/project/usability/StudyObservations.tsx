@@ -1,4 +1,4 @@
-// The Study insights sub-section: the study aggregated across its
+// The Observations sub-section: the study aggregated across its
 // participants, as the rainbow spreadsheet lays it out. Observations against
 // participants (with a possible solution and notes), the measures for every
 // participant and task with their averages, and the word choices. The
@@ -45,7 +45,7 @@ const FOOT: { label: string; show: (s: Stat, kind: Kind) => string }[] = [
   },
 ];
 
-export function StudyInsights({ projectId, study }: { projectId: string; study: Study }) {
+export function StudyObservations({ projectId, study }: { projectId: string; study: Study }) {
   const [ins, setIns] = useState<Insights | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Observation | null>(null);

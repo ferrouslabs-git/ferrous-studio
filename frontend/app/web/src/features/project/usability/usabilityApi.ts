@@ -6,6 +6,7 @@
 // that it sends no bearer token and no scope headers, and so that a 401 can
 // never bounce a participant to the sign-in page.
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "../../../core/api";
+import { putToPresignedUrl } from "../../../core/upload";
 
 export interface StudyTask {
   /** Stable for the life of the task: results are keyed on it. */
@@ -357,6 +358,91 @@ export const markObservation = (
 export const deleteObservation = (projectId: string, studyId: string, observationId: string) =>
   apiDelete(`${one(projectId, studyId)}/observations/${observationId}`);
 
+// ── insights and recommendations ───────────────────────────────────────────
+
+export type Severity = "high" | "medium" | "low";
+
+export interface Quote {
+  text: string;
+  participant_id: string | null;
+  /** The participant's code (P1...), or "" when unattributed. */
+  code: string;
+}
+
+export interface Insight {
+  id: string;
+  title: string;
+  severity: Severity | "";
+  recommendation: string;
+  observation_ids: string[];
+  quotes: Quote[];
+  /** How many participants any of its observations was seen with. */
+  reach: number;
+  seen_by: string[];
+  /** `url` plays the clip inline for a short while; null without storage. */
+  clip: { name: string; type: string; size: number; url: string | null } | null;
+  created_at: string;
+}
+
+export interface Findings {
+  /** In report order. */
+  insights: Insight[];
+  observations: (Observation & { seen_by: string[] })[];
+  tasks: { id: string; title: string }[];
+  participants: { id: string; code: string }[];
+  /** Null until a public report is generated. `stale`: the insights have changed since. */
+  report: { token: string; published_at: string; stale: boolean } | null;
+}
+
+export type InsightInput = Partial<{
+  title: string;
+  severity: Severity | "";
+  recommendation: string;
+  observation_ids: string[];
+  quotes: { text: string; participant_id: string | null }[];
+}>;
+
+const findings = (projectId: string, studyId: string) => `${one(projectId, studyId)}/findings`;
+
+export const getFindings = (projectId: string, studyId: string) => apiGet<Findings>(findings(projectId, studyId));
+export const addInsight = (projectId: string, studyId: string, input: InsightInput & { title: string }) =>
+  apiPost<Findings>(findings(projectId, studyId), input);
+export const updateInsight = (projectId: string, studyId: string, insightId: string, patch: InsightInput) =>
+  apiPatch<Findings>(`${findings(projectId, studyId)}/${insightId}`, patch);
+export const deleteInsight = (projectId: string, studyId: string, insightId: string) =>
+  apiDelete<Findings>(`${findings(projectId, studyId)}/${insightId}`);
+export const removeClip = (projectId: string, studyId: string, insightId: string) =>
+  apiDelete<Findings>(`${findings(projectId, studyId)}/${insightId}/clip`);
+export const publishReport = (projectId: string, studyId: string) =>
+  apiPost<Findings>(`${one(projectId, studyId)}/report`, {});
+export const unpublishReport = (projectId: string, studyId: string) =>
+  apiDelete<Findings>(`${one(projectId, studyId)}/report`);
+
+/** What the clip picker accepts; must agree with CLIP_TYPES on the server. */
+export const CLIP_EXTENSIONS = ".mp4,.m4v,.webm,.mov,video/mp4,video/webm,video/quicktime";
+
+/** Ask for an upload link, PUT the clip to storage, then confirm it. */
+export async function uploadClip(projectId: string, studyId: string, insightId: string, file: File): Promise<Findings> {
+  const path = `${findings(projectId, studyId)}/${insightId}/clip`;
+  const ticket = await apiPost<{
+    key: string;
+    filename: string;
+    content_type: string;
+    size_bytes: number;
+    upload_url: string;
+    headers: Record<string, string>;
+  }>(path, { filename: file.name, content_type: file.type, size_bytes: file.size });
+  await putToPresignedUrl(ticket.upload_url, file, ticket.headers);
+  return apiPost<Findings>(`${path}/confirm`, {
+    key: ticket.key,
+    filename: ticket.filename,
+    content_type: ticket.content_type,
+    size_bytes: ticket.size_bytes,
+  });
+}
+
+export const reportLink = (token: string) => `${window.location.origin}/report/${token}`;
+
 // ── the participant page ────────────────────────────────────────────────────
 
 export type SessionTask = Pick<StudyTask, "id" | "title" | "scenario" | "notes" | "files" | "answer_prompt"> & {
@@ -454,3 +540,29 @@ export async function getSessionFileText(token: string, name: string): Promise<s
   if (!response.ok) throw new ApiError(response.status, null, `${name} could not be loaded.`);
   return response.text();
 }
+
+// ── the public findings report ──────────────────────────────────────────────
+
+/** What the public report page is given: a snapshot, participants by code only. */
+export interface Report {
+  title: string;
+  organisation: string;
+  published_at: string;
+  research_questions: string[];
+  participants: number;
+  completed: number;
+  tasks: { title: string; success: number | null; time_seconds: number | null; rating: number | null; count: number }[];
+  insights: {
+    id: string;
+    title: string;
+    severity: Severity | "";
+    recommendation: string;
+    reach: number;
+    observations: { text: string; task: string; count: number }[];
+    quotes: { text: string; code: string }[];
+    clip: { name: string; type: string; url: string | null } | null;
+  }[];
+}
+
+export const getReport = (token: string) =>
+  publicRequest<Report>("GET", `/api/studio/usability/report/${encodeURIComponent(token)}`);

@@ -586,7 +586,7 @@ async def get_usability_insights_for_agent(
     ctx: ScopeContext = Depends(require_studio_permission("data:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """The same as Study insights shows; it carries no link or password."""
+    """The same as Observations shows; it carries no link or password."""
     project = await get_project(db, project_id, ctx)
     return await _insights(db, await _study(db, project, study_id))
 

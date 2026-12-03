@@ -78,6 +78,9 @@ EXEMPT = {
     "capture_usability_task",
     "add_usability_observation", "update_usability_observation", "delete_usability_observation",
     "mark_usability_observation", "unmark_usability_observation",
+    "add_usability_insight", "update_usability_insight", "delete_usability_insight",
+    "request_usability_clip_upload", "confirm_usability_clip", "remove_usability_clip",
+    "publish_usability_report", "unpublish_usability_report",
     # The same studies, written by an agent through a board token.
     "create_usability_study_for_agent", "import_usability_study_for_agent", "update_usability_study_for_agent",
     "clone_usability_study_for_agent", "add_usability_tasks", "update_usability_task", "reorder_usability_tasks",

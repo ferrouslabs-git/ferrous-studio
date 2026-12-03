@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from ..models import Base, utc_now
 
-__all__ = ["Study", "StudyFile", "Participant", "TaskResult", "Observation", "Availability"]
+__all__ = ["Study", "StudyFile", "Participant", "TaskResult", "Observation", "Insight", "Availability"]
 
 
 class Study(Base):
@@ -56,6 +56,12 @@ class Study(Base):
     #: How many participants have ever been added. The next is P<n+1>, so a
     #: removed participant's code is never handed to someone else.
     participant_seq = Column(Integer, nullable=False, default=0)
+    #: The public findings report: the link's token, and the report as it was
+    #: when generated (a snapshot, so insights can be drafted while the client
+    #: holds the link). No token means the report is not shared.
+    report_token = Column(String(64), nullable=True, unique=True)
+    report = Column(JSONB, nullable=True)
+    report_published_at = Column(DateTime, nullable=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
@@ -211,3 +217,34 @@ class Observation(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     __table_args__ = (Index("ix_usability_observations_account_study", "account_id", "study_id"),)
+
+
+class Insight(Base):
+    """A finding: observations grouped under one statement of what they mean,
+    with a recommended fix, quotes from participants that support it and at
+    most one video clip.
+
+    ``observation_ids`` and the quotes' ``participant_id`` are ids as strings,
+    like ``Observation.participant_ids``; one removed since simply drops out.
+    The clip is an object in the documents bucket (``clip_key``), uploaded
+    from the browser, never held in the database: a clip is far beyond the
+    2 MB a study file may be."""
+
+    __tablename__ = "usability_insights"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    account_id = Column(UUID(as_uuid=True), nullable=False)
+    study_id = Column(UUID(as_uuid=True), ForeignKey("usability_studies.id", ondelete="CASCADE"), nullable=False)
+    title = Column(Text, nullable=False)
+    severity = Column(String(16), nullable=True)  # high | medium | low
+    recommendation = Column(Text, nullable=True)
+    observation_ids = Column(JSONB, nullable=False, default=list)
+    quotes = Column(JSONB, nullable=False, default=list)  # [{"text": ..., "participant_id": ... | None}]
+    clip_key = Column(String(1024), nullable=True)
+    clip_name = Column(String(255), nullable=True)
+    clip_type = Column(String(64), nullable=True)
+    clip_size = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    __table_args__ = (Index("ix_usability_insights_account_study", "account_id", "study_id"),)

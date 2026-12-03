@@ -1352,7 +1352,7 @@ def capture_study_task(
 
 @mcp.tool()
 def get_study_insights(study_id: str) -> dict:
-    """Everything a findings report needs, as Study insights and Answers
+    """Everything a findings report needs, as Observations and Answers
     show it:
     - research_questions; tasks (id, title).
     - participants: id, code, role, company, completed, session_notes (the

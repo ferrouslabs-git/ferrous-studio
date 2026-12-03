@@ -1,7 +1,8 @@
 // One usability study. Everything about a round of testing lives under it, as
 // sub-sections: the study itself (what is tested), the booking emails and the
 // times participants can book, its participants, the observation capture for
-// each participant, the study's insights, and the participants' answers.
+// each participant, the study's observations, the participants' answers, and
+// the insights and recommendations the public report is generated from.
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { errorMessage } from "../../../core/api";
@@ -11,7 +12,8 @@ import { StudyAnswers } from "./StudyAnswers";
 import { StudyCapture } from "./StudyCapture";
 import { StudyEditor } from "./StudyEditor";
 import { StudyEmails } from "./StudyEmails";
-import { StudyInsights } from "./StudyInsights";
+import { StudyFindings } from "./StudyFindings";
+import { StudyObservations } from "./StudyObservations";
 import { StudyParticipants } from "./StudyParticipants";
 import { StudySlots } from "./StudySlots";
 import { getStudy, updateStudy } from "./usabilityApi";
@@ -22,8 +24,9 @@ const SECTIONS = [
   { id: "slots", label: "Slots" },
   { id: "participants", label: "Participants" },
   { id: "capture", label: "Observation capture" },
-  { id: "insights", label: "Study insights" },
+  { id: "observations", label: "Observations" },
   { id: "answers", label: "Answers" },
+  { id: "insights", label: "Insights & recommendations" },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -132,8 +135,9 @@ export function StudyPage() {
           onPick={(id) => go("capture", id)}
         />
       )}
-      {active === "insights" && <StudyInsights projectId={project.id} study={data} />}
+      {active === "observations" && <StudyObservations projectId={project.id} study={data} />}
       {active === "answers" && <StudyAnswers projectId={project.id} study={data} />}
+      {active === "insights" && <StudyFindings projectId={project.id} study={data} />}
     </div>
   );
 }

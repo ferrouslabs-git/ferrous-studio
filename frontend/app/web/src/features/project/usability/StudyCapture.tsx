@@ -8,7 +8,7 @@
 //
 // Observations are the study's, not the participant's: one list per task,
 // shared by every capture. The moderator ticks the ones seen in this session
-// or adds a new one (ticked for this participant), and Study insights counts
+// or adds a new one (ticked for this participant), and Observations counts
 // them across participants.
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../../core/api";

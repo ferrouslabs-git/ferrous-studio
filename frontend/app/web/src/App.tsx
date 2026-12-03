@@ -35,6 +35,7 @@ import { PlannedWorkPage } from "./features/project/roadmap/PlannedWorkPage";
 import { SprintBoardPage } from "./features/project/roadmap/SprintBoardPage";
 import { BookingPage } from "./features/project/usability/BookingPage";
 import { ParticipantPage } from "./features/project/usability/ParticipantPage";
+import { ReportPage } from "./features/project/usability/ReportPage";
 import { StudyPage } from "./features/project/usability/StudyPage";
 import { UsabilityPage } from "./features/project/usability/UsabilityPage";
 import { UseCaseDiagramPage } from "./features/project/usecases/UseCaseDiagramPage";
@@ -68,6 +69,8 @@ export function App() {
         <Route path="/study/:token" element={<ParticipantPage />} />
         {/* Booking a session: its own link, not the session link. */}
         <Route path="/book/:token" element={<BookingPage />} />
+        {/* A study's findings report, shared with the client by link. */}
+        <Route path="/report/:token" element={<ReportPage />} />
 
         {/* Signed in, no chrome */}
         <Route element={<ProtectedRoute />}>

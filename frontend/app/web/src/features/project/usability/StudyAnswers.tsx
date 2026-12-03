@@ -1,6 +1,6 @@
 // The Answers sub-section of a study: what participants typed in answer to
 // each task's question, task by task, so they can be read side by side. The
-// answers come from Study insights (the server leaves out blank ones).
+// answers come from the Observations tab's data (the server leaves out blank ones).
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../../../core/api";
 import { Card } from "./StudyEditor";

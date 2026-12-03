@@ -206,7 +206,7 @@ def default_content(organisation: str) -> dict[str, Any]:
             "after": [
                 "Stop the recording and save it where the team keeps study recordings.",
                 "Finish your notes for each task while the session is fresh.",
-                "Add anything you saw to Study insights and mark this participant against it.",
+                "Add anything you saw to Observations and mark this participant against it.",
             ],
         },
         "words": list(WORDS),
@@ -331,3 +331,27 @@ ORDER OF WORK
    error names the task and the field, and nothing is added until it passes.
 4. update_study_task to correct one task afterwards.
 """
+
+
+#: Severity as the report ranks it; an insight with none comes last.
+SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def rank_insights(insights: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The order insights are listed in, on the tab and in the public report.
+
+    Each insight is a dict with at least ``severity`` ("high", "medium", "low"
+    or ""), ``reach`` (how many participants any of its observations was seen
+    with) and ``created_at`` (a datetime).
+
+    Severity first: the team's judgement of how much a problem matters
+    outranks a head count, so a high-severity problem seen with one person
+    comes before a medium one seen with everyone. Within a severity, the
+    problem seen with more participants comes first; then the older insight,
+    so the order is stable. An insight with no severity comes last.
+    """
+    unrated = len(SEVERITY_RANK)
+    return sorted(
+        insights,
+        key=lambda i: (SEVERITY_RANK.get(i.get("severity") or "", unrated), -i["reach"], i["created_at"]),
+    )

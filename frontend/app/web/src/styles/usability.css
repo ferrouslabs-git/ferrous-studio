@@ -220,3 +220,59 @@ a.ustudy-v { color: var(--accent); }
 .usab-answers li { display: flex; gap: 10px; font-size: 13px; line-height: 1.5; }
 .usab-answers li b { flex: none; min-width: 32px; }
 .usab-answers li span { white-space: pre-wrap; }
+
+/* Insights and recommendations. */
+.usab-finding-obs { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 1.45; }
+.usab-group-select { width: auto; flex: none; max-width: 220px; }
+.usab-insight-head { gap: 8px; flex-wrap: wrap; }
+.usab-insight-title { flex: 1 1 320px; min-width: 0; font-weight: 600; font-size: 14px; }
+.usab-sev-select { width: auto; flex: none; }
+.usab-insight-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.usab-insight-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.usab-insight-col .drawer-field { gap: 6px; }
+.usab-quotes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.usab-quotes li { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.usab-quotes blockquote { flex: 1; margin: 0; padding-left: 10px; border-left: 3px solid var(--accent); font-style: italic; line-height: 1.5; white-space: pre-wrap; }
+.usab-add-quote { display: flex; flex-direction: column; gap: 6px; }
+.usab-add-quote select { width: auto; }
+.usab-clip { width: 100%; max-height: 360px; border-radius: 6px; background: #000; }
+.usab-sev-high { color: var(--bad); border-color: var(--bad); }
+.usab-sev-medium { color: var(--warn); border-color: var(--warn); }
+.usab-sev-low { color: var(--text-dim); }
+.badge.usab-sev-high { background: var(--bad-soft); }
+.badge.usab-sev-medium { background: var(--warn-soft); }
+
+/* The public findings report. */
+.ureport { max-width: 960px; margin: 0 auto; padding: 40px 24px 80px; background: var(--bg); color: var(--text); min-height: 100vh; }
+.ureport-head { position: relative; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+.ureport-head h1 { margin: 0 0 6px; font-size: 28px; font-weight: 600; line-height: 1.25; padding-right: 180px; }
+.ureport-meta { margin: 0; color: var(--text-dim); font-size: 14px; }
+.ureport-print { position: absolute; top: 0; right: 0; }
+.ureport-block { margin-top: 32px; }
+.ureport-block h2 { font-size: 18px; margin: 0 0 12px; }
+.ureport-list { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+.ureport-tasks td, .ureport-tasks th { font-size: 13px; }
+.ureport-insights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px; }
+.ureport-insight { padding: 18px 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); break-inside: avoid; }
+.ureport-insight-head { display: flex; align-items: baseline; gap: 10px; }
+.ureport-insight-head h3 { margin: 0; font-size: 17px; line-height: 1.4; }
+.ureport-num { flex: none; font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 600; }
+.ureport-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.ureport-reco { margin-top: 14px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 6px 6px 0; font-size: 14px; }
+.ureport-reco p { margin: 4px 0 0; line-height: 1.55; white-space: pre-wrap; }
+.ureport-insight h4 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); }
+.ureport-quote { margin: 0 0 8px; padding-left: 12px; border-left: 3px solid var(--border-strong); font-style: italic; font-size: 14px; line-height: 1.55; }
+.ureport-quote cite { display: block; margin-top: 2px; font-style: normal; font-size: 12px; color: var(--text-dim); }
+.ureport-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ureport-cols .usab-clip { margin-top: 16px; }
+@media (max-width: 720px) {
+  .ureport { padding: 24px 16px 56px; }
+  .ureport-head h1 { padding-right: 0; font-size: 22px; }
+  .ureport-print { position: static; margin-top: 12px; }
+  .ureport-cols { grid-template-columns: 1fr; }
+}
+@media print {
+  .ureport-print, .ureport .usab-clip { display: none; }
+  .ureport { padding: 0; }
+  .ureport-cols { grid-template-columns: 1fr; }
+}

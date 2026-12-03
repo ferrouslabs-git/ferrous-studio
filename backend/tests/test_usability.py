@@ -264,6 +264,10 @@ def _is_booking_route(route) -> bool:
     return route.path.startswith("/studio/usability/booking")
 
 
+def _is_report_route(route) -> bool:
+    return route.path.startswith("/studio/usability/report")
+
+
 def _is_agent_route(route) -> bool:
     return "/usability/agent/" in route.path
 
@@ -276,7 +280,8 @@ def test_there_are_routes_on_both_sides():
 
 
 @pytest.mark.parametrize(
-    "route", [r for r in _usability_routes() if not _is_participant_route(r) and not _is_booking_route(r)],
+    "route",
+    [r for r in _usability_routes() if not _is_participant_route(r) and not _is_booking_route(r) and not _is_report_route(r)],
     ids=lambda r: r.endpoint.__name__,
 )
 def test_the_organisations_side_is_admin_only_reads_included(route):
