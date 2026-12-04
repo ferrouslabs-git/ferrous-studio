@@ -35,6 +35,10 @@ BOARD_TOKEN_ROUTES = {
     # The only read returning page content. Its shape round-trips through
     # import_into_wireframe unchanged, so it is also "what a write replaces".
     "export_wireframe",
+    # People's notes on a wireframe, read beside its pages (get_wireframe), so
+    # an agent changing a page sees what the team pinned to it. Notes only:
+    # tasks, and every annotation write, stay with a person.
+    "list_wireframe_notes_for_agent",
     "list_diagrams",
     "get_diagram",
     # The use case model: read it back, and correct rows import left alone
@@ -123,3 +127,13 @@ def test_an_agent_can_read_back_what_it_can_write():
     """The gap that motivated this file: writable but unreadable content."""
     assert "import_into_wireframe" in BOARD_TOKEN_ROUTES
     assert "export_wireframe" in BOARD_TOKEN_ROUTES
+
+
+def test_agents_read_notes_but_never_tasks():
+    """The agent route filters to notes in its query, and the full
+    annotation routes (tasks, authors' emails, writes) stay Cognito-only."""
+    from app.studio.annotations import list_wireframe_notes_for_agent
+
+    assert 'WireframeAnnotation.kind == "note"' in inspect.getsource(list_wireframe_notes_for_agent)
+    for name in ("list_annotations", "create_annotation", "update_annotation", "delete_annotation"):
+        assert name not in BOARD_TOKEN_ROUTES

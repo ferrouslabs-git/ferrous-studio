@@ -32,10 +32,10 @@ from app.auth.security import require_any_permission, require_permission
 from app.auth.security.scope_context import ScopeContext
 
 from .audit import record_event
-from .common import get_project, get_project_page, get_wireframe
+from .common import get_project, get_project_page, get_wireframe, require_studio_permission
 from .models import Wireframe, WireframeAnnotation, utc_now
 from .ops import tree_region_ids
-from .schemas import AnnotationCreate, AnnotationRead, AnnotationUpdate
+from .schemas import AgentNoteRead, AnnotationCreate, AnnotationRead, AnnotationUpdate
 
 router = APIRouter()
 
@@ -131,6 +131,50 @@ async def list_annotations(
         .order_by(WireframeAnnotation.created_at.desc())
     )
     return [_read(annotation, author_row, resolver_row) for annotation, author_row, resolver_row in result.all()]
+
+
+@router.get(
+    "/projects/{project_id}/wireframes/{wireframe_id}/notes", response_model=list[AgentNoteRead]
+)
+async def list_wireframe_notes_for_agent(
+    project_id: UUID,
+    wireframe_id: UUID,
+    ctx: ScopeContext = Depends(require_studio_permission("data:read")),
+    db: AsyncSession = Depends(get_db),
+) -> list[AgentNoteRead]:
+    """A wireframe's notes for an agent, read beside its pages (board_mcp's
+    get_wireframe). Tasks stay out: they are a person's to-do list, not
+    context for the content. A separate route rather than opening
+    list_annotations to tokens, so that stays true at the server and the
+    author's email never leaves it."""
+    project = await get_project(db, project_id, ctx)
+    wireframe = await get_wireframe(db, project, wireframe_id)
+    result = await db.execute(
+        select(WireframeAnnotation, User.name)
+        .outerjoin(User, User.id == WireframeAnnotation.created_by)
+        .where(
+            WireframeAnnotation.wireframe_id == wireframe.id,
+            WireframeAnnotation.account_id == ctx.scope_id,
+            WireframeAnnotation.kind == "note",
+        )
+        .order_by(WireframeAnnotation.seq)
+    )
+    return [
+        AgentNoteRead(
+            id=note.id,
+            page_id=note.page_id,
+            ref=f"N-{note.seq}",
+            target_kind=note.target_kind,
+            target_id=note.target_id,
+            target_cmp_id=note.target_cmp_id,
+            target_label=note.target_label,
+            text=note.text,
+            author_name=author_name,
+            created_at=note.created_at,
+            updated_at=note.updated_at,
+        )
+        for note, author_name in result.all()
+    ]
 
 
 @router.post(

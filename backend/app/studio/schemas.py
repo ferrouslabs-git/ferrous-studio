@@ -563,6 +563,23 @@ class AnnotationRead(BaseModel):
     updated_at: datetime
 
 
+class AgentNoteRead(BaseModel):
+    """A wireframe note as an agent (board token) reads it: notes only, never
+    tasks, and the author's name without their email address."""
+
+    id: UUID
+    page_id: UUID
+    ref: str
+    target_kind: str
+    target_id: str
+    target_cmp_id: str | None
+    target_label: str
+    text: str
+    author_name: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
 # ── Audit log ───────────────────────────────────────────────────────────────
 
 
