@@ -48,6 +48,10 @@ roles:
   # editing it, not deleting it, not even the reporter's own. Reporting what
   # you saw in UAT is not the same act as deciding what to do about it.
   #
+  # `integrations:manage` (connecting GitHub/Slack, linking a project to a
+  # repository) is held by no organisation role: it is platform-admin only,
+  # and platform admins pass every permission check via is_super_admin.
+  #
   # Invite authority is a subset rule (create_invitation_response in
   # api/route_helpers.py): you may only invite a role whose permissions are a
   # subset of your own. That is what stops a member inviting an admin, and it
@@ -62,7 +66,6 @@ roles:
         - account:read
         - members:manage
         - members:invite
-        - integrations:manage
         - audit:read
         - data:read
         - data:write

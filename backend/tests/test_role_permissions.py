@@ -38,8 +38,9 @@ PROJECT_ROUTES = "/api/studio/projects/{project_id}"
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 #: Permissions that authorise changing content. A route behind any of these is
-#: closed to members and viewers, which is the point.
-WRITE_PERMISSIONS = {"data:write", "board:write", "board:tokens"}
+#: closed to members and viewers, which is the point. `integrations:manage` is
+#: narrower still -- no organisation role holds it at all.
+WRITE_PERMISSIONS = {"data:write", "board:write", "board:tokens", "integrations:manage"}
 
 #: Studio write routes that deliberately do not sit behind a write permission.
 #: Adding a name here widens what a read-only member can do -- it is a product
@@ -399,24 +400,37 @@ def test_removing_a_screenshot_stays_behind_board_write():
     assert required_permissions(delete_attachment) == {"board:write"}
 
 
-# ── Connecting GitHub is organisation administration, not content editing ────
-# `integrations:manage` is deliberately its own permission rather than reusing
-# `data:write`: today only account_admin holds either, so nothing changes in
-# practice, but a future role that can write content should not thereby gain
-# the power to rebind the organisation's GitHub account.
+# ── Integrations are platform administration ────────────────────────────────
+# `integrations:manage` covers connecting GitHub and Slack and linking a
+# project to a repository. No organisation role holds it -- not even the
+# organisation admin -- so only a platform admin (is_super_admin) passes.
 
 
-def test_connecting_github_is_organisation_administration():
-    from app.studio.github import disconnect, start_connect
+def test_every_integration_write_needs_integrations_manage():
+    from app.studio.github import (
+        disconnect,
+        link_project_repository,
+        start_connect,
+        unlink_project_repository,
+    )
+    from app.studio import slack
 
-    assert required_permissions(start_connect) == {"integrations:manage"}
-    assert required_permissions(disconnect) == {"integrations:manage"}
+    for endpoint in (
+        start_connect,
+        disconnect,
+        link_project_repository,
+        unlink_project_repository,
+        slack.start_connect,
+        slack.list_channels,
+        slack.set_channel,
+        slack.disconnect,
+    ):
+        assert required_permissions(endpoint) == {"integrations:manage"}, endpoint.__name__
 
 
-def test_only_the_admin_manages_integrations():
-    assert "integrations:manage" in _permissions(ADMIN)
-    assert "integrations:manage" not in _permissions(MEMBER)
-    assert "integrations:manage" not in _permissions(VIEWER)
+def test_no_organisation_role_manages_integrations():
+    for role in (ADMIN, MEMBER, VIEWER):
+        assert "integrations:manage" not in _permissions(role)
 
 
 def test_a_platform_admin_passes_the_integrations_guard():

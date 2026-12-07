@@ -108,7 +108,7 @@ export function InvitePage() {
                   <b>{preview.data.email}</b>.
                 </p>
                 <button className="btn primary" onClick={switchAccountThenReturn}>
-                  Sign in as {preview.data.email}
+                  Switch account
                 </button>
                 <p className="muted" style={{ fontSize: 12 }}>
                   You will be signed out first and brought back here to set a password.

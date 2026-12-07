@@ -34,8 +34,8 @@ const FEEDBACK_ACCOUNT_ROLES = new Set(["account_admin", "account_member"]);
 const INVITE_ACCOUNT_ROLES = new Set(["account_admin", "account_member"]);
 /** members:manage */
 const MANAGE_ACCOUNT_ROLES = new Set(["account_admin"]);
-/** integrations:manage */
-const INTEGRATIONS_ACCOUNT_ROLES = new Set(["account_admin"]);
+/** integrations:manage -- no organisation role; platform admins only. */
+const INTEGRATIONS_ACCOUNT_ROLES = new Set<string>();
 /** audit:read */
 const AUDIT_ACCOUNT_ROLES = new Set(["account_admin"]);
 /** board:tokens */

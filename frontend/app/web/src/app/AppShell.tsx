@@ -148,11 +148,8 @@ export function AppShell() {
             <NavGroup>
               <NavItem to={`/orgs/${activeOrg.id}/projects`} icon="folder" label="Projects" />
               <NavItem to={`/orgs/${activeOrg.id}/users`} icon="users" label="Users" />
-              {/* Everyone in the organisation may see which account is
-                  connected; only canManageIntegrations sees the controls,
-                  which the page itself decides. */}
-              <NavItem to={`/orgs/${activeOrg.id}/github`} icon="github" label="GitHub" />
-              <NavItem to={`/orgs/${activeOrg.id}/slack`} icon="slack" label="Slack" />
+              {/* GitHub and Slack are platform-admin only: reached from
+                  Admin > Organisations, never from this menu. */}
               {canReadAudit && (
                 <NavItem to={`/orgs/${activeOrg.id}/audit`} icon="audit" label="Audit log" />
               )}

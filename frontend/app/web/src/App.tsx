@@ -1,9 +1,9 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { AppShell } from "./app/AppShell";
 import { HomeRedirect } from "./app/HomeRedirect";
 import { ProtectedRoute } from "./app/ProtectedRoute";
-import { SessionProvider } from "./app/session";
+import { SessionProvider, useSession } from "./app/session";
 import { AdminDatasetsPage } from "./features/admin/AdminDatasetsPage";
 import { AdminKanbanPage } from "./features/admin/AdminKanbanPage";
 import { CloudOpsCostsPage } from "./features/admin/CloudOpsCostsPage";
@@ -85,8 +85,10 @@ export function App() {
                 organisation path is kept for older links and lands there. */}
             <Route path="/orgs/:orgId" element={<Navigate to="users" replace />} />
             <Route path="/orgs/:orgId/users" element={<OrgPage />} />
-            <Route path="/orgs/:orgId/github" element={<OrgGitHubPage />} />
-            <Route path="/orgs/:orgId/slack" element={<OrgSlackPage />} />
+            {/* Integrations are set up by platform admins only; an
+                organisation's own users never see them. */}
+            <Route path="/orgs/:orgId/github" element={<PlatformAdminOnly><OrgGitHubPage /></PlatformAdminOnly>} />
+            <Route path="/orgs/:orgId/slack" element={<PlatformAdminOnly><OrgSlackPage /></PlatformAdminOnly>} />
             <Route path="/orgs/:orgId/audit" element={<OrgAuditPage />} />
             <Route path="/orgs/:orgId/projects" element={<ProjectsPage />} />
 
@@ -174,4 +176,11 @@ export function App() {
       </RoleCatalogueProvider>
     </SessionProvider>
   );
+}
+
+/** Anyone but a platform admin lands on the organisation's users page. */
+function PlatformAdminOnly({ children }: { children: React.ReactNode }) {
+  const { user } = useSession();
+  const { orgId = "" } = useParams();
+  return user?.is_platform_admin ? <>{children}</> : <Navigate to={`/orgs/${orgId}/users`} replace />;
 }

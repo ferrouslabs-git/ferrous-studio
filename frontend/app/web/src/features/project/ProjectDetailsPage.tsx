@@ -2,6 +2,7 @@
 // followed by the two things filed against the project rather than designed
 // in it -- where it is deployed, and which repository it is built from.
 import { useState } from "react";
+import { useSession } from "../../app/session";
 import { ProjectFormDrawer } from "../projects/ProjectFormDrawer";
 import { BoardTokensSection } from "./BoardTokensSection";
 import { EnvironmentsSection } from "./EnvironmentsSection";
@@ -13,6 +14,7 @@ import { useProject } from "./ProjectLayout";
 
 export function ProjectDetailsPage() {
   const { project, orgId, canWrite, reload } = useProject();
+  const { user } = useSession();
   const [open, setOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const openDrawer = () => setOpen(true);
@@ -74,7 +76,8 @@ export function ProjectDetailsPage() {
 
       <EnvironmentsSection />
 
-      <RepositorySection />
+      {/* GitHub is a platform-admin feature; organisation users never see it. */}
+      {user?.is_platform_admin && <RepositorySection />}
 
       <BoardTokensSection />
 

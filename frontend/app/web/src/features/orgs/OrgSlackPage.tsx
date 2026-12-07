@@ -1,7 +1,7 @@
 // Organisation ▸ Slack: connect the organisation's Slack workspace once and
 // choose the channel board activity and agent approvals are posted to.
-// Everyone in the organisation may see this page; only an admin (or a platform
-// admin) sees the controls.
+// Platform admins only: the route turns everyone else away (App.tsx
+// PlatformAdminOnly), and they reach it from Admin > Organisations.
 //
 // Installing leaves the app entirely: `startSlackConnect` returns a URL, the
 // browser navigates to Slack, and the user comes back here with a ?slack=

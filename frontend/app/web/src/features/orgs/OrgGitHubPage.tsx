@@ -1,6 +1,6 @@
 // Organisation ▸ GitHub: connect the organisation's GitHub App once, shared
-// by every project in it. Everyone in the organisation may see this page;
-// only an admin (or a platform admin) sees Connect/Disconnect.
+// by every project in it. Platform admins only: the route turns everyone else
+// away (App.tsx PlatformAdminOnly), and they reach it from Admin > Organisations.
 //
 // Installing leaves the app entirely: `startConnect` returns a URL, the
 // browser navigates to GitHub, and the user comes back here with a ?github=

@@ -553,7 +553,7 @@ async def read_project_repository(
 async def link_project_repository(
     project_id: UUID,
     payload: RepositoryLink,
-    ctx: ScopeContext = Depends(require_permission("data:write")),
+    ctx: ScopeContext = Depends(require_permission("integrations:manage")),
     db: AsyncSession = Depends(get_db),
 ) -> Project:
     """Point this project at a repository.
@@ -595,7 +595,7 @@ async def link_project_repository(
 @project_router.delete("/projects/{project_id}/repository", response_model=ProjectRead)
 async def unlink_project_repository(
     project_id: UUID,
-    ctx: ScopeContext = Depends(require_permission("data:write")),
+    ctx: ScopeContext = Depends(require_permission("integrations:manage")),
     db: AsyncSession = Depends(get_db),
 ) -> Project:
     """Forget which repository this project was being built into.
