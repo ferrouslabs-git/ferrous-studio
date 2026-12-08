@@ -44,7 +44,7 @@ import {
   updateWireframe,
 } from "../project/wireframes/wireframesApi";
 import { replaceCustomComponents } from "../projects/projectsApi";
-import { DESKTOP_DESIGN_W, DESKTOP_FLEX_FLOOR, Stage, stageScale, useDesktopFit, useStageFit } from "./stage";
+import { DESKTOP_DESIGN_W, DESKTOP_FLEX_FLOOR, rememberEditorRoom, Stage, stageScale, useDesktopFit, useStageFit } from "./stage";
 import { Builder } from "./builder/Builder";
 import { COMPONENTS, DATA_KINDS, DataKind, elementMeta, ElementSeed } from "./catalog";
 import { AnnotationsPanel, ComposerTarget, TargetInfo } from "./components/AnnotationsPanel";
@@ -1601,7 +1601,11 @@ function StudioEditor() {
   const desktopDesignW = page
     ? Math.max(DESKTOP_DESIGN_W, deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation, DESKTOP_FLEX_FLOOR))
     : DESKTOP_DESIGN_W;
-  const desktopFit = useDesktopFit(canvasWrap, desktopDesignW, interfaceType === "desktop" && !!page);
+  // The canvas width is remembered so the preview draws each page as wide as
+  // it is drawn here (FS-REQ-112).
+  const desktopFit = useDesktopFit(canvasWrap, desktopDesignW, interfaceType === "desktop" && !!page, {
+    onRoom: (w) => rememberEditorRoom(wireframeId, w),
+  });
 
   // Only the cold start blanks the studio: reload() keeps data, so page
   // create/rename/delete refresh the list without unmounting the canvas.

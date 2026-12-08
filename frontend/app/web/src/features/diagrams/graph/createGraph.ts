@@ -27,6 +27,7 @@ import {
   type EventObject,
 } from "@maxgraph/core";
 import { ArrowEnd, ArrowKind, withArrow } from "./arrows";
+import { LineKind, withLine } from "./lineStyle";
 import { boundsOrigin, cellsToCopy, decodeCells, encodeCells, readClipboard, writeClipboard } from "./clipboard";
 import { applyGraphChrome, registerStyleElements } from "./registerStyleElements";
 import { ACCENT, applyUmlTheme, CANVAS_BG, currentUmlTheme, registerUmlStyles, styleName, UmlTheme } from "./umlStyles";
@@ -56,6 +57,13 @@ export interface GraphHandle {
   setEdgeType(cell: Cell, type: UmlEdgeType): void;
   /** Put an arrowhead on one end of a connector, or hand the end back to its type. */
   setArrow(cell: Cell, end: ArrowEnd, kind: ArrowKind): void;
+  /** Set a connector's line pattern, or hand it back to its type. */
+  setLine(cell: Cell, kind: LineKind): void;
+  /**
+   * Add a shape of the same type beside this one, out from one of its ports,
+   * joined to it by a connector pinned to that port.
+   */
+  addShapeFromPort(source: Cell, port: Point): Cell | null;
   /** Whether the diagram may be modified; the keyboard bindings respect it. */
   editable: { current: boolean };
   /** Remove the selected cells and the connectors attached to them. */
@@ -279,6 +287,26 @@ export function createDiagramGraph(container: HTMLElement): GraphHandle {
   };
   graph.getSelectionModel().addListener(InternalEvent.CHANGE, onSelectionChange);
 
+  // A click on a port -- pressed and released without dragging -- adds a
+  // shape there instead of drawing a connector (FS-REQ-110). The port is
+  // read on the press, before the connection handler takes it; a drag of
+  // more than the graph's tolerance is left to draw a connector as before.
+  let portPress: { cell: Cell; point: Point; x: number; y: number } | null = null;
+  const onPortDown = (e: PointerEvent) => {
+    portPress = null;
+    if (e.button !== 0 || !editable.current || !ports?.currentFocus || !ports.currentConstraint?.point) return;
+    portPress = { cell: ports.currentFocus.cell, point: ports.currentConstraint.point.clone(), x: e.clientX, y: e.clientY };
+  };
+  const onPortUp = (e: PointerEvent) => {
+    const press = portPress;
+    portPress = null;
+    if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > graph.getEventTolerance()) return;
+    // After the connection handler has finished with this release.
+    window.setTimeout(() => handle.addShapeFromPort(press.cell, press.point), 0);
+  };
+  container.addEventListener("pointerdown", onPortDown, true);
+  window.addEventListener("pointerup", onPortUp, true);
+
   // Undo/redo.
   const undoManager = new UndoManager(200);
   const undoListener = (_sender: unknown, evt: EventObject) => undoManager.undoableEditHappened(evt.getProperty("edit"));
@@ -451,6 +479,38 @@ export function createDiagramGraph(container: HTMLElement): GraphHandle {
     setArrow(cell, end, kind) {
       graph.batchUpdate(() => graph.setCellStyle(withArrow(cell.style, end, kind), [cell]));
     },
+    setLine(cell, kind) {
+      graph.batchUpdate(() => graph.setCellStyle(withLine(cell.style, kind), [cell]));
+    },
+    addShapeFromPort(source, port) {
+      if (!editable.current || !isUmlCell(source)) return null;
+      const type = readUml(source).umlType;
+      const geo = source.getGeometry();
+      if (!(type in NODE_BY_TYPE) || !geo) return null;
+      // Out from the port: a side port goes straight out, a corner port
+      // diagonally. The new shape is the same type and size as its source.
+      const dx = Math.sign(port.x - 0.5);
+      const dy = Math.sign(port.y - 0.5);
+      const GAP = 60;
+      const parent = source.getParent() ?? graph.getDefaultParent();
+      const vertex = makeVertex(type as UmlNodeType, 0, 0);
+      vertex.setStyle({ ...source.style });
+      const edge = makeEdge("association");
+      let added: Cell | null = null;
+      graph.batchUpdate(() => {
+        const x = graph.snap(geo.x + dx * (geo.width + GAP));
+        const y = graph.snap(geo.y + dy * (geo.height + GAP));
+        vertex.setGeometry(new Geometry(x, y, geo.width, geo.height));
+        added = graph.addCell(vertex, parent);
+        graph.addEdge(edge, parent, source, added);
+        // Pin both ends: out of the clicked port, into the facing one.
+        graph.setConnectionConstraint(edge, source, true, new ConnectionConstraint(port, true));
+        graph.setConnectionConstraint(edge, added, false, new ConnectionConstraint(new Point(1 - port.x, 1 - port.y), true));
+      });
+      if (added) graph.setSelectionCell(added);
+      container.focus({ preventScroll: true });
+      return added;
+    },
     editable,
     deleteSelection: () => {
       if (!editable.current) return;
@@ -544,6 +604,8 @@ export function createDiagramGraph(container: HTMLElement): GraphHandle {
       resizeObserver.disconnect();
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("pointerdown", focusCanvas, true);
+      container.removeEventListener("pointerdown", onPortDown, true);
+      window.removeEventListener("pointerup", onPortUp, true);
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerleave", onPointerLeave);
       graph.getDataModel().removeListener(undoListener);

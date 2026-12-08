@@ -33,6 +33,11 @@
 }
 .field textarea:focus { outline: none; border-color: var(--accent); }
 .field textarea[disabled] { color: var(--text-mute); cursor: not-allowed; }
+/* A badge column's colours: the heading across the top, then each value
+   beside its colour on the field's own two columns. */
+.field.badge-colours > label { grid-column: 1 / -1; }
+.badge-colour-row { display: contents; }
+.badge-colour-value { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Inspector link picker ──
    Expands in flow (the panel body scrolls; an absolute dropdown would be

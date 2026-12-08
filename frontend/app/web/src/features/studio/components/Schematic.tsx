@@ -16,6 +16,7 @@ import { CustomDef, elKey } from "../model/actions";
 import { navDescendants, navLevel, navSubItems } from "../model/navOrder";
 import { byPos } from "../model/positions";
 import { getDefaultProps } from "../model/regions";
+import { autoBadgeTone, badgeTone } from "../model/badgeColours";
 import { ComponentNode, ElementNode, LinkTarget } from "../model/types";
 import { CustomSchematic } from "./CustomSchematic";
 import { navIconGlyph } from "./icons";
@@ -98,10 +99,7 @@ export const EDIT_TOKEN_SELECTOR = ".ui-edit, .inline-edit-input";
 type Val = string | null | undefined;
 
 const isStatus = (v: string) => /^(active|inactive|pending|invited|disabled|enabled|archived)$/i.test(v.trim());
-const statusTone = (v: string) => {
-  const s = v.trim().toLowerCase();
-  return s === "active" || s === "enabled" ? " good" : s === "pending" || s === "invited" ? " warn" : "";
-};
+const statusTone = autoBadgeTone;
 
 /** Per-kind sample pools for representative data the user hasn't filled in. */
 const SAMPLES: Record<string, string[]> = {
@@ -551,6 +549,16 @@ export function Schematic({ cmp, defs, datasets = [], edit, chrome }: Props) {
           chrome.onSelectElement!(elKey(el.id), null);
         }
       : undefined;
+  /** The editor's double click on a linked widget that is not a text token:
+   *  follow the link. Absent in preview, which follows on a single click. */
+  const followDouble = (link: LinkTarget | null) =>
+    link && chrome && !chrome.followOnClick
+      ? (e: { stopPropagation(): void; preventDefault(): void }) => {
+          e.stopPropagation();
+          e.preventDefault();
+          chrome.onFollow(link);
+        }
+      : undefined;
 
   // ── Drag-and-drop reorder within this component ───────────────────────────
   // The MIME type NAME carries the component id (dragover can read types but
@@ -604,14 +612,18 @@ export function Schematic({ cmp, defs, datasets = [], edit, chrome }: Props) {
    *  CSS. Every visible part of a component goes through this (or a token),
    *  so nothing on screen is out of reach of the Inspector or Delete. */
   const elBox = (el: ElementNode, className: string, children: ReactNode, extraStyle?: CSSProperties) => {
-    // Preview: a linked widget (a whole button box, a search field…) is a
-    // navigation target in its own right, not just its text token.
-    const followLink = chrome?.followOnClick ? chrome.linkOf(elKey(el.id), null) : null;
+    // A linked widget (a whole button box, a search field, an icon…) is a
+    // navigation target in its own right, not just its text token: preview
+    // follows it on a single click, the editor selects on one click and
+    // follows on a double click, as every linked token does (FS-REQ-113).
+    const link = chrome ? chrome.linkOf(elKey(el.id), null) : null;
+    const followLink = chrome?.followOnClick ? link : null;
     return (
       <div
         key={el.id}
         className={`el-box ${className}${variantCls(el)}${markCls(el)}${isSelected(el) ? " el-sel" : ""}${followLink ? " el-follow" : ""}${dropCls(el)}`.trim()}
         style={extraStyle ? { ...fsStyle(el), ...extraStyle } : fsStyle(el)}
+        title={link && !followLink ? "Click to select · double-click to follow link" : undefined}
         onClick={
           followLink
             ? (e) => {
@@ -620,6 +632,7 @@ export function Schematic({ cmp, defs, datasets = [], edit, chrome }: Props) {
               }
             : selectClick(el)
         }
+        onDoubleClick={followDouble(link)}
         {...elDrag(el)}
         {...markHoverProps(el)}
       >
@@ -1639,6 +1652,7 @@ export function Schematic({ cmp, defs, datasets = [], edit, chrome }: Props) {
         className={`ui-cell-img${src ? "" : " empty"}${liveImg[col.id] ? " resizing" : ""}${isSelected(col) ? " sel" : ""}`}
         style={{ width: w, height: h }}
         onClick={selectClick(col)}
+        onDoubleClick={followDouble(chrome?.linkOf(elKey(col.id), null) ?? null)}
         onClickCapture={swallowDragClick}
       >
         {src ? <img src={src} alt="" draggable={false} /> : <ImageIcon />}
@@ -1700,7 +1714,10 @@ export function Schematic({ cmp, defs, datasets = [], edit, chrome }: Props) {
       // record, so they answer the pointer like links do (FS-REQ-49).
       const linkCls = chrome?.linkOf(elKey(col.id), null) ? " ui-cell-link" : "";
       const cls =
-        (className ?? (kind === "status" || isStatus(shown) ? `ui-badge${statusTone(shown)}` : "")) + linkCls;
+        (className ??
+          // A badge column colours each value as the Inspector
+          // set it; elsewhere a status word still reads as a badge.
+          (kind === "status" ? `ui-badge${badgeTone(col.data?.badgeColours, shown)}` : isStatus(shown) ? `ui-badge${statusTone(shown)}` : "")) + linkCls;
       // Cells carry their column's identity as secondary tokens: a click on
       // sample data selects the column (a headerless table still reaches the
       // Inspector), a double click edits the cell value as before.

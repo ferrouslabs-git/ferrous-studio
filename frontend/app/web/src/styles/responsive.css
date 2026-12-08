@@ -90,7 +90,9 @@
   .shell.is-mobile-open .sidebar-context { display: none; }
   .drawer { height: 100vh; height: 100dvh; }
   .shell, .auth-wrap { min-height: 100vh; min-height: 100dvh; }
-  .board-toasts { left: 12px; right: 12px; bottom: 12px; }
+  .board-toasts { left: 12px; right: 12px; bottom: 12px; transform: none; }
+  /* Narrow, a drawer spans the screen: lift the toasts clear of its footer. */
+  body:has(.drawer-root) .board-toasts { bottom: 76px; }
   .board-toast { max-width: 100%; }
 }
 

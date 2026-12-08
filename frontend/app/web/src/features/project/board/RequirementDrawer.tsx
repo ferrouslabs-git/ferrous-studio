@@ -301,12 +301,15 @@ function DrawerBody({
       closeOnEscape={false}
       footer={
         canWrite && requirement ? (
-          <>
-            <button type="button" className="btn ghost" onClick={() => void archive()}>
-              Archive
-            </button>
-            <AutosaveFooter auto={auto} onClose={onClose} />
-          </>
+          <AutosaveFooter
+            auto={auto}
+            onClose={onClose}
+            actions={
+              <button type="button" className="btn ghost" onClick={() => void archive()}>
+                Archive
+              </button>
+            }
+          />
         ) : canWrite ? (
           <>
             <button type="button" className="btn ghost" onClick={onClose}>

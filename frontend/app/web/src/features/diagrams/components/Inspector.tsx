@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { ARROW_KINDS, ArrowEnd, ArrowKind, arrowKindOf } from "../graph/arrows";
 import { GraphHandle } from "../graph/createGraph";
+import { LINE_KINDS, LineKind, lineKindOf } from "../graph/lineStyle";
 import { EDGE_TYPES, FAMILIES, hasCompartments, isEdgeType, isNodeType, noteBody, PALETTE, UmlEdgeType, UmlNodeType } from "../graph/umlTypes";
 import { Selection } from "../graph/useGraph";
 
@@ -62,6 +63,18 @@ export function Inspector({ selection, handleRef, disabled, canPaste }: Inspecto
                   </label>
                 ))}
               </div>
+            )}
+            {one.isEdge && (
+              <label className="drawer-field">
+                <span className="drawer-field-label">Line</span>
+                <select className="select" value={lineKindOf(one.cell.style)} disabled={disabled} onChange={(e) => handleRef.current?.setLine(one.cell, e.target.value as LineKind)}>
+                  {LINE_KINDS.map((l) => (
+                    <option key={l.kind} value={l.kind}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
             {one.umlType === "note" ? (
               // A note is one block of text and nothing else. Writing it here

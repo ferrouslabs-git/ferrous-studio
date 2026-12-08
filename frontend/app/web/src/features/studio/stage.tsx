@@ -16,7 +16,7 @@
 // stores are in the device's *own* pixels. Any screen-space measurement that
 // becomes a stored size, or is compared with a layout value, must be divided
 // by the scale first.
-import { CSSProperties, ReactNode, RefObject, useLayoutEffect, useState } from "react";
+import { CSSProperties, ReactNode, RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { InterfaceType } from "../project/wireframes/wireframesApi";
 
 /** Logical CSS resolution of each framed device. Desktop is unframed — it
@@ -92,9 +92,24 @@ export const DESKTOP_FLEX_FLOOR = 240;
  *  that the page is laid out at `designWidth` and scaled to the room's width;
  *  its height still grows with its content (the mat scrolls vertically), so
  *  the scaled footprint is re-measured whenever the page's height changes. */
-export function useDesktopFit(wrap: RefObject<HTMLElement | null>, designWidth: number, enabled: boolean): StageFit | null {
+export function useDesktopFit(
+  wrap: RefObject<HTMLElement | null>,
+  designWidth: number,
+  enabled: boolean,
+  opts: {
+    /** Always lay the page out at exactly `designWidth` -- scaled down when the
+     *  room is narrower, centred at full size when it is wider. The preview
+     *  uses this to draw a page at the width the editor drew it (FS-REQ-112). */
+    exact?: boolean;
+    /** Told the room's width whenever it is measured (the editor records it). */
+    onRoom?: (width: number) => void;
+  } = {},
+): StageFit | null {
+  const { exact = false, onRoom } = opts;
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
   const [deviceH, setDeviceH] = useState(0);
+  const onRoomRef = useRef(onRoom);
+  onRoomRef.current = onRoom;
 
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -104,6 +119,7 @@ export function useDesktopFit(wrap: RefObject<HTMLElement | null>, designWidth: 
       const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       if (w <= 0 || h <= 0) return;
+      onRoomRef.current?.(w);
       setRoom((r) => (r && r.w === w && r.h === h ? r : { w, h }));
       const device = el.querySelector<HTMLElement>(":scope > .stage > .device");
       if (device) setDeviceH(device.offsetHeight);
@@ -116,7 +132,16 @@ export function useDesktopFit(wrap: RefObject<HTMLElement | null>, designWidth: 
     return () => observer.disconnect();
   }, [wrap, enabled]);
 
-  if (!enabled || !room || room.w >= designWidth) return null;
+  if (!enabled || !room) return null;
+  if (room.w >= designWidth) {
+    if (!exact) return null;
+    // Full size, centred in the spare width.
+    return {
+      scale: 1,
+      box: { width: designWidth, height: Math.max(room.h, deviceH), marginInline: "auto" },
+      device: { width: designWidth, minHeight: room.h },
+    };
+  }
   const scale = room.w / designWidth;
   const minHeight = room.h / scale;
   return {
@@ -124,6 +149,28 @@ export function useDesktopFit(wrap: RefObject<HTMLElement | null>, designWidth: 
     box: { width: room.w, height: Math.max(minHeight, deviceH) * scale },
     device: { width: designWidth, minHeight, transform: `scale(${scale})` },
   };
+}
+
+/** The editor's canvas width for a wireframe, remembered in this browser so
+ *  the preview can lay desktop pages out at the width the editor drew them
+ *  (FS-REQ-112). Per wireframe: its panels may be open in one and not another. */
+const editorRoomKey = (wireframeId: string) => `studio.editorRoom.${wireframeId}`;
+
+export function rememberEditorRoom(wireframeId: string, width: number) {
+  try {
+    localStorage.setItem(editorRoomKey(wireframeId), String(Math.round(width)));
+  } catch {
+    // Storage full or blocked: the preview falls back to filling its room.
+  }
+}
+
+export function editorRoom(wireframeId: string): number | null {
+  try {
+    const v = Number(localStorage.getItem(editorRoomKey(wireframeId)));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The box a framed device sits in. `transform` scales what you see but leaves

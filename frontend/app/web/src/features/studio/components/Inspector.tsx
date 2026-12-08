@@ -12,6 +12,7 @@ import {
   LOGO_ICONS, NAV_ALIGN_OPTIONS, NAV_ICONS, navAlign,
 } from "../catalog";
 import { elementLink, elementTypeOptions, elementValue, EL_PREFIX, elKey, findElement, isElKey, locateCmp, TYPE_OPTIONS } from "../model/actions";
+import { BADGE_COLOURS, BadgeColour, badgeColourOf, badgeValues, DEFAULT_BADGE_VALUES, withBadgeColour } from "../model/badgeColours";
 import { ComposedRegions } from "../model/linkRegions";
 import { byPos } from "../model/positions";
 import { cmpSize, findNode, SplitSide } from "../model/tree";
@@ -628,17 +629,27 @@ export function Inspector(props: Props) {
               if (elementNode.type === "column") {
                 const set = (k: string, v: string) => props.onElementData(elementSel, k, v);
                 const input = elementNode.data?.input ?? "";
-                const colType = elementNode.data?.kind === "image" ? "image" : input ? "input" : "text";
+                const kind = elementNode.data?.kind;
+                // Badge is the status data kind: every cell draws as a badge.
+                const colType = kind === "image" ? "image" : input ? "input" : kind === "status" ? "badge" : "text";
                 const pickType = (t: string) => {
                   if (t === colType) return;
-                  if (t === "image") {
-                    set("kind", "image");
+                  if (t === "image" || t === "badge") {
+                    set("kind", t === "image" ? "image" : "status");
                     if (input) set("input", "");
                   } else {
-                    if (colType === "image") set("kind", "text");
+                    if (colType === "image" || colType === "badge") set("kind", "text");
                     set("input", t === "input" ? "text-input" : "");
                   }
                 };
+                // The values a badge column shows, each with its colour.
+                const badgeList = (() => {
+                  if (colType !== "badge") return [];
+                  const ds = props.datasets.find((d) => d.id === elementNode.data?.dataset);
+                  const listed = ds?.values.length ? ds.values : (elementNode.data?.samples ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+                  const rows = Array.isArray(selectedCmp.props?.rows) ? (selectedCmp.props.rows as Record<string, string | undefined>[]) : [];
+                  return badgeValues(rows.map((r) => r?.[elementNode.id]), listed, DEFAULT_BADGE_VALUES);
+                })();
                 return (
                   <>
                     <div className="field">
@@ -646,6 +657,7 @@ export function Inspector(props: Props) {
                       <select value={colType} disabled={ro} onChange={(e) => pickType(e.target.value)}>
                         <option value="text">Text</option>
                         <option value="input">Input</option>
+                        <option value="badge">Badge</option>
                         <option value="image">Image</option>
                       </select>
                     </div>
@@ -659,10 +671,30 @@ export function Inspector(props: Props) {
                         </select>
                       ) : (
                         <select value="column" disabled>
-                          <option value="column">{colType === "image" ? "Picture" : "Column"}</option>
+                          <option value="column">{colType === "image" ? "Picture" : colType === "badge" ? "Badge" : "Column"}</option>
                         </select>
                       )}
                     </div>
+                    {badgeList.length > 0 && (
+                      <div className="field badge-colours">
+                        <label>Badge colours</label>
+                        {badgeList.map((v) => (
+                          <div key={v} className="badge-colour-row">
+                            <span className="badge-colour-value">{v}</span>
+                            <select
+                              aria-label={`${v} colour`}
+                              value={badgeColourOf(elementNode.data?.badgeColours, v)}
+                              disabled={ro}
+                              onChange={(e) => set("badgeColours", withBadgeColour(elementNode.data?.badgeColours, v, e.target.value as BadgeColour))}
+                            >
+                              {BADGE_COLOURS.map((c) => (
+                                <option key={c.id} value={c.id}>{c.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </>
                 );
               }

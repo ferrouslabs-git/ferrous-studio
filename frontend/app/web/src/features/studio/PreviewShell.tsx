@@ -20,7 +20,7 @@ import { CustomDef } from "./model/actions";
 import { hostOverrideFor } from "./model/linkHost";
 import { focusView } from "./model/regionFocus";
 import { BACK_PAGE_ID, LinkTarget } from "./model/types";
-import { DESKTOP_DESIGN_W, DESKTOP_FLEX_FLOOR, Stage, useDesktopFit, useStageFit } from "./stage";
+import { DESKTOP_DESIGN_W, DESKTOP_FLEX_FLOOR, editorRoom, Stage, useDesktopFit, useStageFit } from "./stage";
 import { ShellContext, useHostChain } from "./useHostChain";
 import { withForeignPages } from "./model/sharedPages";
 import { useProjectPages } from "./useProjectPages";
@@ -164,7 +164,14 @@ export function PreviewShell({
   const desktopDesignW = page
     ? Math.max(DESKTOP_DESIGN_W, deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation, DESKTOP_FLEX_FLOOR))
     : DESKTOP_DESIGN_W;
-  const desktopFit = useDesktopFit(canvasWrap, desktopDesignW, !framed && !!page);
+  // Drawn as wide as the editor drew it, when this browser has had the
+  // wireframe open in the editor: the editor fills its canvas width (or its
+  // design width, if wider), so the page lays out at the larger of the two
+  // and scales down to fit here (FS-REQ-112). Otherwise it fills the room.
+  const room = editorRoom(wireframeId);
+  const desktopFit = useDesktopFit(canvasWrap, room ? Math.max(desktopDesignW, room) : desktopDesignW, !framed && !!page, {
+    exact: room != null,
+  });
   // Desktop pages widen for their fixed-px columns and the canvas scrolls to
   // them; a framed device keeps its screen width, like the hardware it draws.
   const minDeviceWidth = !framed && page ? deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation) : 0;
