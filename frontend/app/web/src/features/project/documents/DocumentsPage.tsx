@@ -1,5 +1,6 @@
-// A project's uploaded files. Uploads go straight to S3 (see documentsApi);
-// the list shows what has been confirmed plus anything still in flight.
+// A project's uploaded files and Google Drive links. Uploads go straight to S3
+// (see documentsApi); the list shows what has been confirmed plus anything
+// still in flight. A link opens Drive directly.
 import { FormEvent, useMemo, useRef, useState } from "react";
 import { ConfirmDrawer } from "../../../components/ConfirmDrawer";
 import { Drawer, Field } from "../../../components/Drawer";
@@ -11,6 +12,7 @@ import { useLoad } from "../../../core/useLoad";
 import { useProject } from "../ProjectLayout";
 import {
   ACCEPTED_EXTENSIONS,
+  addDocumentLink,
   deleteDocument,
   getDownloadUrl,
   listDocuments,
@@ -18,6 +20,17 @@ import {
   uploadDocument,
   UploadPhase,
 } from "./documentsApi";
+
+/** Google Workspace MIME type (set by the server from the link) -> label. */
+const DRIVE_KINDS: Record<string, string> = {
+  "application/vnd.google-apps.document": "Google Doc",
+  "application/vnd.google-apps.spreadsheet": "Google Sheet",
+  "application/vnd.google-apps.presentation": "Google Slides",
+  "application/vnd.google-apps.form": "Google Form",
+  "application/vnd.google-apps.drawing": "Google Drawing",
+  "application/vnd.google-apps.folder": "Drive folder",
+  "application/vnd.google-apps.file": "Drive file",
+};
 
 const PHASE_LABEL: Record<UploadPhase, string> = {
   requesting: "Preparing…",
@@ -35,6 +48,11 @@ export function DocumentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectDocument | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkName, setLinkName] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkSaving, setLinkSaving] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
 
@@ -68,7 +86,33 @@ export function DocumentsPage() {
     }
   };
 
+  const openLinkDrawer = () => {
+    setLinkName("");
+    setLinkUrl("");
+    setLinkError(null);
+    setLinkOpen(true);
+  };
+
+  const saveLink = async (e: FormEvent) => {
+    e.preventDefault();
+    setLinkError(null);
+    setLinkSaving(true);
+    try {
+      await addDocumentLink(project.id, { name: linkName.trim(), url: linkUrl.trim() });
+      setLinkOpen(false);
+      await documents.reload();
+    } catch (err) {
+      setLinkError(errorMessage(err));
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
   const download = async (doc: ProjectDocument) => {
+    if (doc.link_url) {
+      window.open(doc.link_url, "_blank", "noopener,noreferrer");
+      return;
+    }
     setError(null);
     try {
       const { url } = await getDownloadUrl(project.id, doc.id);
@@ -89,9 +133,14 @@ export function DocumentsPage() {
         <h1>Documents</h1>
         <span className="shell-spacer" />
         {canWrite && (
-          <button className="btn primary" onClick={openDrawer}>
-            Upload
-          </button>
+          <>
+            <button className="btn" onClick={openLinkDrawer}>
+              Add Drive link
+            </button>
+            <button className="btn primary" onClick={openDrawer}>
+              Upload
+            </button>
+          </>
         )}
       </div>
 
@@ -119,14 +168,16 @@ export function DocumentsPage() {
             ),
           },
           { header: "Type", render: (d) => <span className="badge muted">{typeLabel(d)}</span> },
-          { header: "Size", className: "muted", render: (d) => formatBytes(d.size_bytes) },
-          { header: "Uploaded", className: "muted when", render: (d) => formatDate(d.confirmed_at ?? d.created_at) },
+          { header: "Size", className: "muted", render: (d) => (d.link_url ? "—" : formatBytes(d.size_bytes)) },
+          { header: "Added", className: "muted when", render: (d) => formatDate(d.confirmed_at ?? d.created_at) },
         ]}
         rows={visible}
         rowKey={(d) => d.id}
         rowLabel={(d) => d.filename}
         actions={(d) => [
-          ...(d.status === "uploaded" ? [{ label: "Download", onSelect: () => void download(d) }] : []),
+          ...(d.status === "uploaded"
+            ? [{ label: d.link_url ? "Open in Drive" : "Download", onSelect: () => void download(d) }]
+            : []),
           ...(canWrite ? [{ label: "Delete", danger: true, onSelect: () => setDeleting(d) }] : []),
         ]}
         loading={documents.loading}
@@ -136,7 +187,8 @@ export function DocumentsPage() {
             "No documents match this search."
           ) : (
             <>
-              <b>No documents yet.</b> {canWrite ? "Upload transcripts, briefs or reference material." : "Nothing here yet."}
+              <b>No documents yet.</b>{" "}
+              {canWrite ? "Upload or link transcripts, briefs or reference material." : "Nothing here yet."}
             </>
           )
         }
@@ -176,6 +228,45 @@ export function DocumentsPage() {
         {formError && <div className="status-banner warn">{formError}</div>}
       </Drawer>
 
+      <Drawer
+        open={linkOpen}
+        title="Add Google Drive link"
+        onClose={() => setLinkOpen(false)}
+        onSubmit={saveLink}
+        footer={
+          <>
+            <button type="button" className="btn ghost" onClick={() => setLinkOpen(false)}>
+              Cancel
+            </button>
+            <button className="btn primary" disabled={!linkName.trim() || !linkUrl.trim() || linkSaving}>
+              {linkSaving ? "Adding…" : "Add link"}
+            </button>
+          </>
+        }
+      >
+        <Field label="Name">
+          <input
+            className="input"
+            value={linkName}
+            maxLength={255}
+            autoFocus
+            onChange={(e) => setLinkName(e.target.value)}
+          />
+        </Field>
+        <Field label="Drive link">
+          <input
+            className="input"
+            type="url"
+            inputMode="url"
+            placeholder="https://docs.google.com/…"
+            value={linkUrl}
+            maxLength={2048}
+            onChange={(e) => setLinkUrl(e.target.value)}
+          />
+        </Field>
+        {linkError && <div className="status-banner warn">{linkError}</div>}
+      </Drawer>
+
       <ConfirmDrawer
         open={deleting !== null}
         title="Delete document"
@@ -187,7 +278,15 @@ export function DocumentsPage() {
         }}
       >
         <p>
-          Permanently delete <b>{deleting?.filename}</b>? This cannot be undone.
+          {deleting?.link_url ? (
+            <>
+              Remove the link to <b>{deleting.filename}</b>? The file stays in Google Drive.
+            </>
+          ) : (
+            <>
+              Permanently delete <b>{deleting?.filename}</b>? This cannot be undone.
+            </>
+          )}
         </p>
       </ConfirmDrawer>
     </div>
@@ -195,6 +294,7 @@ export function DocumentsPage() {
 }
 
 function typeLabel(d: ProjectDocument): string {
+  if (d.link_url) return DRIVE_KINDS[d.content_type] ?? "Drive link";
   const ext = d.filename.includes(".") ? d.filename.split(".").pop()!.toUpperCase() : "";
   return ext || d.content_type;
 }

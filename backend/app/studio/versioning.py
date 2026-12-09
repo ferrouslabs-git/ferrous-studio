@@ -462,6 +462,25 @@ async def _copy_documents(
             continue  # an upload that never completed has nothing to copy
         new_id = uuid4()
         document_map[row.id] = new_id
+        if row.link_url:
+            # A Drive link has no object: the row is the whole document.
+            db.add(
+                ProjectDocument(
+                    id=new_id,
+                    project_id=copy.id,
+                    account_id=copy.account_id,
+                    filename=row.filename,
+                    content_type=row.content_type,
+                    size_bytes=row.size_bytes,
+                    s3_key=None,
+                    link_url=row.link_url,
+                    status="uploaded",
+                    purpose=row.purpose,
+                    uploaded_by=row.uploaded_by,
+                    confirmed_at=row.confirmed_at,
+                )
+            )
+            continue
         new_key = s3_key_for(copy.account_id, copy.id, new_id, row.filename)
         db.add(
             ProjectDocument(

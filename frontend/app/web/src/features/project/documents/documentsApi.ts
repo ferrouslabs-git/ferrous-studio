@@ -20,6 +20,8 @@ export interface ProjectDocument {
   size_bytes: number;
   status: "pending" | "uploaded";
   purpose: DocumentPurpose;
+  /** Set when the document is a Google Drive link rather than an uploaded file. */
+  link_url: string | null;
   uploaded_by: string | null;
   created_at: string;
   confirmed_at: string | null;
@@ -50,6 +52,9 @@ export const createDocument = (
   projectId: string,
   input: { filename: string; content_type: string; size_bytes: number; purpose?: DocumentPurpose },
 ) => apiPost<UploadTicket>(base(projectId), input);
+/** Link a Google Drive file into the Documents tab (create_document_link). */
+export const addDocumentLink = (projectId: string, input: { name: string; url: string }) =>
+  apiPost<ProjectDocument>(`${base(projectId)}/links`, input);
 export const confirmDocument = (projectId: string, documentId: string) =>
   apiPost<ProjectDocument>(`${base(projectId)}/${documentId}/confirm`, {});
 export const getDownloadUrl = (projectId: string, documentId: string) =>

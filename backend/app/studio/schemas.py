@@ -660,6 +660,14 @@ class DocumentCreate(BaseModel):
     purpose: DocumentPurpose = "document"
 
 
+class DocumentLinkCreate(BaseModel):
+    """A Google Drive file, linked rather than uploaded. Links belong to the
+    Documents tab only: example data and design references stay files."""
+
+    name: str = Field(min_length=1, max_length=255)
+    url: str = Field(min_length=1, max_length=2048)
+
+
 class DocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -670,6 +678,7 @@ class DocumentRead(BaseModel):
     size_bytes: int
     status: str
     purpose: str = "document"
+    link_url: str | None = None
     uploaded_by: UUID | None
     created_at: datetime
     confirmed_at: datetime | None

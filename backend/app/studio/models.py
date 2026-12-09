@@ -600,7 +600,11 @@ class ProjectAgentMessage(Base):
 
 class ProjectDocument(Base):
     """Metadata for a file held in S3. ``pending`` until the browser's direct
-    upload is confirmed against the object."""
+    upload is confirmed against the object.
+
+    Or a link to a Google Drive file (``link_url`` set): no object, no
+    ``s3_key``, ``size_bytes`` 0, and ``uploaded`` from the moment it is saved.
+    ``content_type`` is then the Google Workspace MIME type the address names."""
 
     __tablename__ = "project_documents"
 
@@ -610,7 +614,8 @@ class ProjectDocument(Base):
     filename = Column(String(255), nullable=False)
     content_type = Column(String(127), nullable=False)
     size_bytes = Column(BigInteger, nullable=False)
-    s3_key = Column(String(512), nullable=False, unique=True)
+    s3_key = Column(String(512), nullable=True, unique=True)
+    link_url = Column(String(2048), nullable=True)
     status = Column(String(12), nullable=False, default="pending")  # pending | uploaded
     # Which list the file belongs to: the project's Documents, or the example
     # data captured beside the use case model. One table, one upload path.
