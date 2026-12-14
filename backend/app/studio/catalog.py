@@ -385,28 +385,75 @@ WORKED_EXAMPLE = """
           "kind": "split", "dir": "row", "size": {"fr": 1},
           "children": [
             {"kind": "region", "id": "r-nav", "size": 220, "components": [
-              {"id": "c-nav", "type": "navbar", "shape": "plain", "layout": "vertical", "elements": [
+              {"id": "c-nav", "type": "navbar", "shape": "plain", "layout": "vertical",
+               "props": {"links": {
+                 "el:e-home": {"pageId": "page-dashboard"},
+                 "el:e-settings": {"pageId": "page-settings"},
+                 "el:e-security": {"pageId": "page-settings", "regionId": "r-security"}
+               }},
+               "elements": [
                 {"id": "e-brand", "type": "brand", "label": "Example app"},
-                {"id": "e-home", "type": "nav-item", "label": "Dashboard", "props": {"links": {"e-home": {"pageId": "page-dashboard"}}}},
-                {"id": "e-settings", "type": "nav-item", "label": "Settings", "props": {"links": {"e-settings": {"pageId": "page-settings"}}}}
+                {"id": "e-home", "type": "nav-item", "label": "Dashboard"},
+                {"id": "e-settings", "type": "nav-item", "label": "Settings"},
+                {"id": "e-security", "type": "nav-item", "label": "Security"}
               ]}
             ]},
             {"kind": "region", "id": "r-content", "size": {"fr": 1}, "components": [
-              {"id": "c-stats", "type": "graph", "shape": "stats", "layout": "horizontal", "elements": [
+              {"id": "c-stats", "type": "graph", "shape": "stats", "layout": "horizontal",
+               "props": {"links": {
+                 "el:e-stat1": {"pageId": "page-users", "into": {"pageId": "page-dashboard", "regionId": "r-side"}}
+               }},
+               "elements": [
                 {"id": "e-stat1", "type": "stat", "label": "Active users", "data": {"value": "128"}}
+              ]}
+            ]},
+            {"kind": "region", "id": "r-side", "size": 320, "components": []}
+          ]
+        }
+      },
+      {
+        "id": "page-users", "name": "Active users",
+        "placement": {"page_id": "page-dashboard", "region_id": "r-content"},
+        "layout": {"kind": "region", "id": "r-root", "size": {"fr": 1}, "components": [
+          {"id": "c-users", "type": "list", "shape": "table", "layout": "vertical", "elements": [
+            {"id": "e-col-name", "type": "column", "label": "Name", "data": {"kind": "text", "samples": ["Ada Lovelace", "Alan Turing"]}}
+          ]}
+        ]}
+      },
+      {
+        "id": "page-settings", "name": "Settings", "route": "/settings",
+        "placement": {"page_id": "page-dashboard", "region_id": "r-content"},
+        "layout": {
+          "kind": "split", "dir": "col", "size": {"fr": 1},
+          "children": [
+            {"kind": "region", "id": "r-profile", "size": "auto", "components": [
+              {"id": "c-form", "type": "form", "shape": "simple", "layout": "one-column",
+               "props": {"links": {"el:e-delete": {"pageId": "page-confirm-delete"}}},
+               "elements": [
+                {"id": "e-header", "type": "header", "label": "Account settings"},
+                {"id": "e-name", "type": "text-input", "label": "Name", "data": {"kind": "text"}},
+                {"id": "e-submit", "type": "button", "label": "Save"},
+                {"id": "e-delete", "type": "button", "label": "Delete account"}
+              ]}
+            ]},
+            {"kind": "region", "id": "r-security", "size": {"fr": 1}, "components": [
+              {"id": "c-security", "type": "form", "shape": "simple", "layout": "one-column", "elements": [
+                {"id": "e-sec-header", "type": "header", "label": "Security"},
+                {"id": "e-password", "type": "text-input", "label": "New password", "data": {"kind": "password"}}
               ]}
             ]}
           ]
         }
       },
       {
-        "id": "page-settings", "name": "Settings", "route": "/settings",
-        "placement": {"page_id": "page-dashboard", "region_id": "r-content"},
+        "id": "page-confirm-delete", "name": "Delete account?", "presentation": "modal",
         "layout": {"kind": "region", "id": "r-root", "size": {"fr": 1}, "components": [
-          {"id": "c-form", "type": "form", "shape": "simple", "layout": "one-column", "elements": [
-            {"id": "e-header", "type": "header", "label": "Account settings"},
-            {"id": "e-name", "type": "text-input", "label": "Name", "data": {"kind": "text"}},
-            {"id": "e-submit", "type": "button", "label": "Save"}
+          {"id": "c-confirm", "type": "form", "shape": "simple", "layout": "one-column",
+           "props": {"links": {"el:e-cancel": {"pageId": "@back"}}},
+           "elements": [
+            {"id": "e-confirm-header", "type": "header", "label": "Delete your account?"},
+            {"id": "e-cancel", "type": "button", "label": "Cancel"},
+            {"id": "e-confirm", "type": "button", "label": "Delete"}
           ]}
         ]}
       }
@@ -435,17 +482,33 @@ BUNDLE_FORMAT_GUIDE = (
     "{id, type (one of the seven below), shape, layout, elements}. An element: {id, type, "
     '"label" (a plain string, directly on the element -- see the common mistakes below), '
     '"data" (optional, only the specific fields that element type actually takes -- e.g. '
-    '"kind"/"samples"/"placeholder"/"value", never invented ones), "props": {"links": '
-    '{<element id>: {"pageId": <page id or "@back">}}} only on elements that navigate}. '
-    "Write shell/nav pages after every page they link to, so every nav-item's link resolves "
-    "to a page id that's actually in the SAME wireframe's pages list. Sample data "
+    '"kind"/"samples"/"placeholder"/"value", never invented ones)}. A component may carry '
+    '"props": {"links": {"el:<element id>": <link>}} -- links live on the COMPONENT, keyed '
+    '"el:" plus the id of its element that navigates when clicked. Sample data '
     "(data.samples) is invented, never a real person's data.\n\n"
+    "Links are chosen in two steps, the same as in Studio:\n"
+    "1. The TARGET -- where the content opens. By default a page opens in the region its own "
+    '"placement" names (or as the whole screen when it has none). To open it in a different '
+    'region of the screen, add "into": {"pageId": <page that owns the region>, "regionId": '
+    "<that region's id>} -- e.g. a side panel, or the area under a detail page's tabs. Leave "
+    '"into" out when it would just repeat the page\'s own placement. A page with a '
+    '"presentation" (modal, drawer, drawer-left) opens over the screen as an overlay and never '
+    'takes "into".\n'
+    '2. The CONTENT -- what opens there: {"pageId": <page id>} for a whole page, or add '
+    '"regionId": <one of that page\'s region ids> to open just that region of it. '
+    '{"pageId": "@back"} returns to the previous page.\n'
+    "Every pageId -- in a link, in into or in a placement -- must be a page in the SAME "
+    "wireframe's pages list, and every regionId a region of the page it is paired with. "
+    "Pages and regions are numbered (P12, P12.3) automatically on import; never write numbers "
+    "yourself.\n\n"
     "Common mistakes to avoid (all seen in real runs):\n"
     '- An element\'s label is a TOP-LEVEL field: {"type": "nav-item", "label": "Dashboard"} '
     '-- never {"data": {"label": ...}} or {"data": {"text": ...}}.\n'
     "- Only use fields a given element type actually has. Don't add fields like \"icon\" or "
     '"title" that aren\'t in its list just because they seem plausible.\n'
-    '- The root layout node needs a "size" too, not just its children.\n\n'
+    '- The root layout node needs a "size" too, not just its children.\n'
+    '- Links go on the component, keyed "el:<element id>" -- never on the element itself, '
+    "where they import as dead links.\n\n"
     f"{catalogue_reference()}\n\n"
     "diagrams: a list of {name, kind (class/freeform/usecase/activity/sequence/state), model: "
     "{nodes, edges}}. A node: {id, type, label, text (optional multi-line detail), x, y, w, h "

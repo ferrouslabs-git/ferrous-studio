@@ -371,6 +371,79 @@ def _validate_placements(
             current = pages_by_id[next_id]
 
 
+def _validate_link_regions(
+    pages: list[dict[str, Any]],
+    path: str,
+    errors: list[BundleError],
+    pages_by_id: dict[str, dict[str, Any]],
+    regions_by_id: dict[str, list[str]],
+) -> None:
+    """The region half of a link -- its content's ``regionId`` and its
+    target's ``into`` -- checked once every page's regions are known, the
+    same way placements are. A region id that names nothing would import
+    cleanly and then open nowhere."""
+    for i, page in enumerate(pages):
+        if not isinstance(page, dict) or page.get("layout") is None:
+            continue
+        for j, component in enumerate(_iter_components(page["layout"])):
+            props = component.get("props") if isinstance(component, dict) else None
+            links = props.get("links") if isinstance(props, dict) else None
+            if not isinstance(links, dict):
+                continue
+            for key, entry in links.items():
+                entries = entry if isinstance(entry, list) else [entry]
+                for k, target in enumerate(entries):
+                    if not isinstance(target, dict):
+                        continue
+                    link_path = f"{path}[{i}].layout.components[{j}].props.links.{key}"
+                    if isinstance(entry, list):
+                        link_path += f"[{k}]"
+                    _validate_link_target(target, link_path, errors, pages_by_id, regions_by_id)
+
+
+def _validate_link_target(
+    target: dict[str, Any],
+    path: str,
+    errors: list[BundleError],
+    pages_by_id: dict[str, dict[str, Any]],
+    regions_by_id: dict[str, list[str]],
+) -> None:
+    page_id = target.get("pageId")
+    back = page_id == BACK_PAGE_ID
+    page = pages_by_id.get(page_id) if isinstance(page_id, str) else None
+    if not back and page is None:
+        return  # already reported by _validate_links
+
+    region_id = target.get("regionId")
+    if region_id is not None:
+        if back:
+            errors.append(BundleError(f"{path}.regionId", f'"{BACK_PAGE_ID}" cannot open a region'))
+        elif region_id not in regions_by_id.get(page_id, []):
+            errors.append(BundleError(f"{path}.regionId", f'"{region_id}" is not a region of "{page_id}"'))
+
+    into = target.get("into")
+    if into is None:
+        return
+    if back:
+        errors.append(BundleError(f"{path}.into", f'"{BACK_PAGE_ID}" cannot open into a region'))
+        return
+    if page.get("presentation"):
+        errors.append(BundleError(f"{path}.into", f'"{page_id}" is an overlay page; it opens over the screen, not into a region'))
+        return
+    if not isinstance(into, dict):
+        errors.append(BundleError(f"{path}.into", 'into must be {"pageId", "regionId"}'))
+        return
+    host_id = into.get("pageId")
+    host = pages_by_id.get(host_id) if isinstance(host_id, str) else None
+    if host is None:
+        errors.append(BundleError(f"{path}.into.pageId", f'"{host_id}" is not a page in this wireframe'))
+        return
+    if host.get("presentation"):
+        errors.append(BundleError(f"{path}.into.pageId", f'"{host_id}" is an overlay page and cannot host a link'))
+    if into.get("regionId") not in regions_by_id.get(host_id, []):
+        errors.append(BundleError(f"{path}.into.regionId", f'"{into.get("regionId")}" is not a region of "{host_id}"'))
+
+
 def _validate_wireframe(wireframe: Any, path: str, errors: list[BundleError], catalog: Catalog, dataset_ids: frozenset[str]) -> None:
     if not isinstance(wireframe, dict):
         errors.append(BundleError(path, "a wireframe must be an object"))
@@ -398,6 +471,7 @@ def _validate_wireframe(wireframe: Any, path: str, errors: list[BundleError], ca
             regions_by_id[page_id] = region_ids
 
     _validate_placements(pages, f"{path}.pages", errors, pages_by_id, regions_by_id)
+    _validate_link_regions(pages, f"{path}.pages", errors, pages_by_id, regions_by_id)
 
     landing = wireframe.get("landingPageId")
     if landing is not None and landing not in page_ids:
