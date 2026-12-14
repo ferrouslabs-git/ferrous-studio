@@ -21,6 +21,7 @@ import {
   firstRegionId,
   newRegion,
   nodePath,
+  numberRegions,
   removeRegion,
   setNodeSize,
   setRegionBg,
@@ -324,6 +325,7 @@ export function applyPattern(draft: Draft, _ctx: ActionContext, patternId: strin
     // Full apply: the pattern becomes the whole page.
     doc.root = node;
     doc.regions = built;
+    numberRegions(doc.root);
     return { selectCmpId: null, selectRegionId: null, toast: `Applied pattern: ${pattern.name}` };
   }
 
@@ -341,6 +343,7 @@ export function applyPattern(draft: Draft, _ctx: ActionContext, patternId: strin
     dest.push(cmp);
   }
   delete doc.regions[regionId];
+  numberRegions(doc.root);
   return { selectCmpId: null, selectRegionId: null, toast: `Inserted pattern: ${pattern.name}` };
 }
 

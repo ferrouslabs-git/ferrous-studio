@@ -165,6 +165,8 @@ async def copy_project(
         custom_components=source.custom_components or [],
         schema_version=source.schema_version,
         version=0,
+        # Pages keep their numbers in the copy, so the counter carries on too.
+        page_seq=source.page_seq,
         lineage_id=source.lineage_id,
         parent_project_id=source.id,
         version_no=await next_version_no(db, source),
@@ -369,6 +371,7 @@ async def _copy_pages(
                 project_id=copy.id,
                 wireframe_id=wireframe_map[origin.wireframe_id],
                 account_id=copy.account_id,
+                number=origin.number,
                 name=imported["name"],
                 route=imported["route"],
                 pos=origin.pos,

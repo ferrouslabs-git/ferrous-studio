@@ -85,6 +85,9 @@ class Project(Base):
     custom_components = Column(JSONB, nullable=False, default=list)
     schema_version = Column(String(10), nullable=False, default="1.0")
     version = Column(Integer, nullable=False, default=0)  # custom_components concurrency, not the version number
+    # Mints project_pages.number (P12): bumped under the project row lock, so
+    # page numbers are unique in the project and never reused.
+    page_seq = Column(Integer, nullable=False, default=0, server_default="0")
     # ── Versioning ──
     lineage_id = Column(UUID(as_uuid=True), nullable=False)
     parent_project_id = Column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
@@ -426,6 +429,9 @@ class ProjectPage(Base):
     name = Column(String(255), nullable=False)
     route = Column(String(255), nullable=True)
     pos = Column(String(64), nullable=False)  # fractional index; ordering among the wireframe's pages
+    # Human-facing page number (P12), unique in the project; minted from
+    # Project.page_seq by mint_page_numbers (common.py).
+    number = Column(Integer, nullable=False)
     placement = Column(JSONB, nullable=True)
     presentation = Column(String(20), nullable=True)
     document = Column(JSONB, nullable=False, default=dict)
@@ -433,7 +439,10 @@ class ProjectPage(Base):
     version = Column(Integer, nullable=False, default=0)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
-    __table_args__ = (Index("ix_project_pages_account_wireframe", "account_id", "wireframe_id"),)
+    __table_args__ = (
+        Index("ix_project_pages_account_wireframe", "account_id", "wireframe_id"),
+        UniqueConstraint("project_id", "number", name="uq_project_pages_project_number"),
+    )
 
 
 class WireframeAnnotation(Base):

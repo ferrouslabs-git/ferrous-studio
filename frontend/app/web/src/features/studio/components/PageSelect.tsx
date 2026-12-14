@@ -2,6 +2,7 @@
 // pages (rendered inside a parent's region) show their ancestry: "Home ▸ Users".
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { PageSummary } from "../../projects/projectsApi";
+import { matchesQuery, pageRef } from "../model/linkTarget";
 import { PRESENTATION_LABELS } from "../model/types";
 
 export function pageDisplayName(page: PageSummary, all: readonly PageSummary[]): string {
@@ -40,11 +41,8 @@ export function PageSelect({
   const active = pages.find((p) => p.id === activeId) ?? null;
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return pages;
-    return pages.filter(
-      (p) => pageDisplayName(p, pages).toLowerCase().includes(q) || (p.route ?? "").toLowerCase().includes(q),
-    );
+    // By name, route or number ("12", "P12"), as the link menu searches.
+    return pages.filter((p) => matchesQuery({ ref: pageRef(p.number), label: pageDisplayName(p, pages), route: p.route }, query));
   }, [pages, query]);
 
   // Any pointer press outside the control closes it.
@@ -82,6 +80,7 @@ export function PageSelect({
   return (
     <div className="page-select" ref={rootRef}>
       <button type="button" className="btn ghost page-select-trigger" title="Switch page" onClick={toggle}>
+        {pageRef(active?.number) && <span className="link-ref">{pageRef(active?.number)}</span>}
         <span className="name">{active ? pageDisplayName(active, pages) : activeName ?? "Pages"}</span>
         {active?.route && <span className="route">{active.route}</span>}
         <span className="caret">▾</span>
@@ -91,7 +90,7 @@ export function PageSelect({
           <input
             autoFocus
             className="input page-select-search"
-            placeholder="Search pages…"
+            placeholder="Search by name or number…"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setHighlight(0); }}
             onKeyDown={onKey}
@@ -104,6 +103,7 @@ export function PageSelect({
                 onMouseEnter={() => setHighlight(i)}
                 onClick={() => choose(p.id)}
               >
+                {pageRef(p.number) && <span className="link-ref">{pageRef(p.number)}</span>}
                 <span className="name">{pageDisplayName(p, pages)}</span>
                 {p.presentation && <span className="kind">{PRESENTATION_LABELS[p.presentation]}</span>}
                 {p.route && <span className="route">{p.route}</span>}

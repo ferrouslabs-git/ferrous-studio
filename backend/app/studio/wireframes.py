@@ -27,6 +27,7 @@ from .common import (
     get_wireframe,
     get_wireframe_page,
     get_writable_project,
+    mint_page_numbers,
     next_pos,
 )
 from .common import require_studio_permission
@@ -341,12 +342,14 @@ async def create_wireframe(
     await db.flush()
     await _set_personas(db, project, wireframe, payload.persona_ids)
     await _set_actors(db, project, wireframe, payload.actor_ids)
+    [number] = await mint_page_numbers(db, project)
     db.add(
         ProjectPage(
             id=uuid4(),
             project_id=project.id,
             wireframe_id=wireframe.id,
             account_id=project.account_id,
+            number=number,
             name="Home",
             route="/",
             pos=FIRST_POS,
@@ -530,11 +533,13 @@ async def create_page(
 ) -> ProjectPage:
     project = await get_writable_project(db, project_id, ctx)
     wireframe = await get_wireframe(db, project, wireframe_id)
+    [number] = await mint_page_numbers(db, project)
     page = ProjectPage(
         id=payload.id or uuid4(),
         project_id=project.id,
         wireframe_id=wireframe.id,
         account_id=project.account_id,
+        number=number,
         name=payload.name,
         route=payload.route,
         pos=payload.pos,
@@ -612,6 +617,7 @@ async def list_project_pages(
     return [
         ProjectPageSummary(
             id=page.id,
+            number=page.number,
             name=page.name,
             route=page.route,
             pos=page.pos,
@@ -627,10 +633,13 @@ async def list_project_pages(
     ]
 
 
-def region_summaries(document: Any) -> list[dict[str, str]]:
+def region_summaries(document: Any) -> list[dict[str, Any]]:
     """A page's regions in reading order, each with the name the studio shows
-    for it: its label, else "Region n" (regionDisplayName in tree.ts)."""
-    out: list[dict[str, str]] = []
+    for it (its label, else "Region n" -- regionDisplayName in tree.ts) and its
+    number within the page. A region not yet numbered is given the number the
+    studio's read-time migration will give it (numberRegions in tree.ts):
+    after the highest present, in reading order -- keep the two in step."""
+    out: list[dict[str, Any]] = []
 
     def walk(node: Any) -> None:
         if not isinstance(node, dict):
@@ -638,11 +647,25 @@ def region_summaries(document: Any) -> list[dict[str, str]]:
         if node.get("kind") == "region":
             label = node.get("label")
             name = label if isinstance(label, str) and label else f"Region {len(out) + 1}"
-            out.append({"id": str(node.get("id")), "label": name})
+            num = node.get("num")
+            valid = isinstance(num, int) and not isinstance(num, bool) and num > 0
+            out.append({"id": str(node.get("id")), "label": name, "num": num if valid else None})
         for child in node.get("children") or []:
             walk(child)
 
     walk(document.get("root") if isinstance(document, dict) else None)
+    seen: set[int] = set()
+    for region in out:
+        # A repeated number (a copied region) counts as missing after the first.
+        if region["num"] in seen:
+            region["num"] = None
+        elif region["num"] is not None:
+            seen.add(region["num"])
+    top = max(seen, default=0)
+    for region in out:
+        if region["num"] is None:
+            top += 1
+            region["num"] = top
     return out
 
 
@@ -1046,9 +1069,16 @@ async def restore_version(
     # The current state becomes an automatic snapshot, so a restore is undoable.
     await _snapshot(db, project, wireframe, "before_restore", ctx.user_id)
 
+    # A page restored under its current id keeps its number; one the
+    # snapshot brings back from deletion is numbered afresh.
+    numbers: dict[UUID, int] = {}
     for page in await wireframe_pages(db, wireframe):
+        numbers[page.id] = page.number
         await db.delete(page)
     await db.flush()  # deletes must land before pages with the same ids are re-inserted
+    fresh = iter(
+        await mint_page_numbers(db, project, sum(1 for d in pages_data if _page_id_of(d) not in numbers))
+    )
 
     pos: str | None = None
     restored_ids: set[UUID] = set()
@@ -1063,6 +1093,7 @@ async def restore_version(
                 project_id=project.id,
                 wireframe_id=wireframe.id,
                 account_id=project.account_id,
+                number=numbers[page_id] if page_id in numbers else next(fresh),
                 name=imported["name"],
                 route=imported["route"],
                 pos=pos,
@@ -1129,7 +1160,9 @@ async def insert_pages(
     bundle" without a second copy of this loop.
     """
     pos: str | None = None
-    for data in remap_page_ids(pages_data, mapping, keep):
+    remapped = remap_page_ids(pages_data, mapping, keep)
+    numbers = iter(await mint_page_numbers(db, project, len(remapped)))
+    for data in remapped:
         imported = import_page(data)
         page_id = _page_id_of(data)
         pos = key_after(pos)
@@ -1139,6 +1172,7 @@ async def insert_pages(
                 project_id=project.id,
                 wireframe_id=wireframe.id,
                 account_id=project.account_id,
+                number=next(numbers),
                 name=imported["name"],
                 route=imported["route"],
                 pos=pos,

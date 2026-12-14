@@ -320,6 +320,7 @@ class PageSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    number: int
     name: str
     route: str | None
     pos: str
@@ -337,7 +338,8 @@ class ProjectPageSummary(PageSummary):
     wireframe_status: str
     # The page's regions in reading order ({id, label}): a link may open one
     # region of a page instead of the whole page.
-    regions: list[dict[str, str]] = []
+    # Each also carries its number within the page ({id, label, num}).
+    regions: list[dict[str, Any]] = []
 
 
 class PageUsage(BaseModel):
@@ -385,6 +387,7 @@ class PageRead(BaseModel):
     id: UUID
     project_id: UUID
     wireframe_id: UUID
+    number: int
     name: str
     route: str | None
     pos: str

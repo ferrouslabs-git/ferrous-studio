@@ -12,6 +12,10 @@ export type Size = "auto" | number | { fr: number };
 export interface RegionNode {
   kind: "region";
   id: string;
+  /** The region's number within its page (P12.3 is region 3 of page 12):
+   *  minted on creation, never reused while the region exists. Older
+   *  documents are numbered on arrival (numberRegions in tree.ts). */
+  num?: number;
   label?: string;
   size: Size;
   /** How the region lays out its components. Absent means "col" (a vertical
@@ -118,6 +122,9 @@ export interface PageRecord {
   /** The page's home wireframe. A link may reach it from another wireframe
    *  of the project (shared pages); absent on snapshot-rebuilt records. */
   wireframe_id?: string;
+  /** The page's number in the project (P12). Absent on snapshot-rebuilt
+   *  records. */
+  number?: number;
   name: string;
   route: string | null;
   pos: string;

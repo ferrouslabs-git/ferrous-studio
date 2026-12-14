@@ -62,6 +62,9 @@ export interface ProjectVersionSummary {
 
 export interface PageSummary {
   id: string;
+  /** The page's number in the project (P12): unique, never reused.
+   *  Absent on snapshot-rebuilt summaries. */
+  number?: number;
   name: string;
   route: string | null;
   pos: string;

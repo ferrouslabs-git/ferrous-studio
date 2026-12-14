@@ -84,10 +84,29 @@ def test_region_summaries_list_regions_in_reading_order_with_display_names():
         "regions": {},
     }
     assert region_summaries(document) == [
-        {"id": "r1", "label": "Filters"},
-        {"id": "r2", "label": "Region 2"},
+        {"id": "r1", "label": "Filters", "num": 1},
+        {"id": "r2", "label": "Region 2", "num": 2},
     ]
     assert region_summaries({}) == []
+
+
+def test_region_summaries_number_unnumbered_regions_after_the_highest():
+    # Mirrors numberRegions (tree.ts): present numbers stay, a repeat counts
+    # as missing, missing ones follow the highest in reading order.
+    document = {
+        "root": {
+            "kind": "split",
+            "id": "s1",
+            "children": [
+                {"kind": "region", "id": "r1"},
+                {"kind": "region", "id": "r2", "num": 4},
+                {"kind": "region", "id": "r3", "num": 4},
+                {"kind": "region", "id": "r4", "num": 2},
+            ],
+        },
+        "regions": {},
+    }
+    assert [r["num"] for r in region_summaries(document)] == [5, 4, 6, 2]
 
 
 def test_a_region_link_keeps_its_region_through_a_copy():

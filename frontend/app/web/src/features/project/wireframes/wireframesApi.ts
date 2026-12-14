@@ -105,7 +105,7 @@ export interface ProjectPageSummary extends PageSummary {
   wireframe_status: string;
   /** The page's regions in reading order: a link may open one of them
    *  instead of the whole page. */
-  regions?: { id: string; label: string }[];
+  regions?: { id: string; label: string; num?: number }[];
 }
 
 /** A page of another wireframe that links to the page (or wireframe) asked about. */

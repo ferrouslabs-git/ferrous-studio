@@ -42,9 +42,32 @@ def default_page_document(label: str = DEFAULT_REGION_LABEL) -> dict[str, Any]:
     """
     region_id = f"r-{secrets.token_hex(4)}"
     return {
-        "root": {"kind": "region", "id": region_id, "label": label, "size": {"fr": 1}},
+        "root": {"kind": "region", "id": region_id, "num": 1, "label": label, "size": {"fr": 1}},
         "regions": {region_id: []},
     }
+
+
+async def mint_page_numbers(db: AsyncSession, project: Project, count: int = 1) -> list[int]:
+    """Reserve ``count`` consecutive page numbers (P12) for ``project``.
+
+    The project row is locked (FOR NO KEY UPDATE, the annotation counters'
+    style) so concurrent page creates serialise; the (project_id, number)
+    unique constraint is the backstop. Numbers are never reused, even after
+    the newest page is deleted.
+    """
+    if count <= 0:
+        return []
+    locked = (
+        await db.execute(
+            select(Project)
+            .where(Project.id == project.id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    start = (locked.page_seq or 0) + 1
+    locked.page_seq = start + count - 1
+    return list(range(start, start + count))
 
 
 async def get_project(db: AsyncSession, project_id: UUID, ctx: ScopeContext) -> Project:

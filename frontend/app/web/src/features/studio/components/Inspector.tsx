@@ -16,12 +16,13 @@ import { BADGE_COLOURS, BadgeColour, badgeColourOf, badgeValues, DEFAULT_BADGE_V
 import { ComposedRegions } from "../model/linkRegions";
 import { byPos } from "../model/positions";
 import { cmpSize, findNode, SplitSide } from "../model/tree";
-import { regionLinkName } from "../model/regionFocus";
+
 import { BACK_PAGE_ID, ComponentNode, LinkTarget, PageDocument, PagePresentation, PageRecord, Size } from "../model/types";
 import { NAV_ICON_MARKS, navIconGlyph } from "./icons";
 import { isSvgFile, readImageFile } from "./imageFile";
 import type { ProjectPageSummary } from "../../project/wireframes/wireframesApi";
-import { LinkPicker, OpensInPicker } from "./LinkPicker";
+import { LinkPicker } from "./LinkPicker";
+import { pageRef, regionRef } from "../model/linkTarget";
 import { ElementSel, Selection } from "./selection";
 
 interface Props {
@@ -29,6 +30,8 @@ interface Props {
   /** Every document on the canvas: the open page's first, then its ancestor
    *  shells — a selection can live in any of them. */
   documents: readonly PageDocument[];
+  /** Page number (P12) of each of `documents`, parallel to it. */
+  documentPageNumbers: readonly (number | undefined)[];
   pages: PageSummary[];
   /** Every page of the project — other wireframes' pages are linkable as
    *  shared pages. */
@@ -73,8 +76,6 @@ interface Props {
   onMoveElement(sel: ElementSel, delta: -1 | 1 | "front" | "back"): void;
   onRemoveElement(sel: ElementSel): void;
   onSetLink(sel: ElementSel, target: LinkTarget | null): void;
-  /** The same link with the region it opens in changed ("Opens in"). */
-  onSetLinkOpensIn(sel: ElementSel, target: LinkTarget): void;
   onCreateLinkedPage(sel: ElementSel, regionId: string | null, presentation?: PagePresentation): void;
   /** The link menu's Region list is hovering a region: the canvas outlines it. */
   onHoverLinkRegion(regionId: string | null): void;
@@ -560,6 +561,7 @@ export function Inspector(props: Props) {
     selection?.kind === "region"
       ? documents.map((d) => findNode(d.root, selection.id)).find((found) => found != null) ?? null
       : null;
+  const regionDocIndex = regionSel ? documents.findIndex((d) => findNode(d.root, regionSel.node.id) != null) : -1;
   const regionNode = regionSel?.node.kind === "region" ? regionSel.node : null;
   const elementSel = selection?.kind === "element" && selectedCmp ? selection : null;
   const link = elementSel && selectedCmp ? elementLink(selectedCmp, elementSel.key, elementSel.index) : null;
@@ -571,13 +573,6 @@ export function Inspector(props: Props) {
   // (not missing) until the project listing, which carries regions, loads.
   const linkRegions = link?.regionId ? props.projectPages?.find((p) => p.id === link.pageId)?.regions : undefined;
   const linkRegionMissing = !!link?.regionId && !!linkRegions && !linkRegions.some((r) => r.id === link.regionId);
-  // "Opens in": the region of the visible composition the link's target
-  // renders in. One set from another view may not be on the canvas now.
-  const opensInListed = !!link?.into
-    && props.linkRegions.options.some((o) => o.pageId === link.into?.pageId && o.id === link.into.regionId && o.pageId !== link.pageId);
-  const opensInName = link?.into
-    ? regionLinkName(link.into, props.projectPages ?? [], props.wireframeId ?? "")
-    : null;
   const cmpMeta = selectedCmp ? COMPONENTS[selectedCmp.type] ?? null : null;
   // A selected element node (as opposed to a scalar prop token).
   const elementNode =
@@ -1056,23 +1051,6 @@ export function Inspector(props: Props) {
                 onHoverRegion={props.onHoverLinkRegion}
               />
             </div>
-            {link && linkTargetPage && !linkTargetPage.presentation && (
-              <div className="field">
-                <label>Opens in</label>
-                <OpensInPicker
-                  key={`${elementSel.cmpId}:${elementSel.key}:${elementSel.index ?? ""}`}
-                  options={props.linkRegions.options.filter((o) => o.pageId !== link.pageId)}
-                  into={link.into ?? null}
-                  unlistedName={link.into && !opensInListed ? opensInName ?? "Missing region" : null}
-                  disabled={ro}
-                  onPick={(into) => {
-                    const { into: _dropped, ...plain } = link;
-                    props.onSetLinkOpensIn(elementSel, into ? { ...plain, into } : plain);
-                  }}
-                  onHoverRegion={props.onHoverLinkRegion}
-                />
-              </div>
-            )}
             {link && !isBackLink && !linkTargetPage && <div className="insp-hint">The target page no longer exists.</div>}
             {linkRegionMissing && <div className="insp-hint">The target region no longer exists.</div>}
             {elementNode && !ro && (
@@ -1247,7 +1225,12 @@ export function Inspector(props: Props) {
 
         {regionNode && (
           <div className="insp-section">
-            <h4>Region</h4>
+            <h4>
+              Region
+              {regionRef(props.documentPageNumbers[regionDocIndex], regionNode.num) && (
+                <span className="insp-ref">{regionRef(props.documentPageNumbers[regionDocIndex], regionNode.num)}</span>
+              )}
+            </h4>
             {props.enclosingRegion && (
               <div className="field">
                 <label>Inside</label>
@@ -1331,7 +1314,10 @@ export function Inspector(props: Props) {
         )}
 
         <div className="insp-section">
-          <h4>Page</h4>
+          <h4>
+            Page
+            {pageRef(props.documentPageNumbers[0]) && <span className="insp-ref">{pageRef(props.documentPageNumbers[0])}</span>}
+          </h4>
           <div className="field">
             <label>Name</label>
             <CommitInput value={page.name} onCommit={(v) => props.onPageField("name", v)} disabled={ro} />

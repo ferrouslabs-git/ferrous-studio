@@ -9,7 +9,7 @@
 // ancestor chain is built (useHostChain). It stays while the pages visited
 // belong to what was linked, and goes with the first step outside it.
 import type { PageSummary } from "../../projects/projectsApi";
-import { LayoutNode, LinkTarget, PagePlacement } from "./types";
+import { LinkTarget, PagePlacement } from "./types";
 
 /** One followed link's "opens in", as the host chain applies it. */
 export interface HostOverride {
@@ -67,29 +67,4 @@ export function inheritsHost(pageId: string, override: HostOverride | null, page
     id = placement?.page_id;
   }
   return false;
-}
-
-/** What the link control knows when a link to an existing page is set. */
-export interface OpensInContext {
-  /** The component holding the linked element ("navbar", "list", …). */
-  componentType: string;
-  /** The page that component is on, and the region of it the component is in. */
-  ownerPageId: string;
-  ownerRoot: LayoutNode;
-  ownRegionId: string;
-  /** The page being linked to. */
-  target: PageSummary;
-  /** Whether it belongs to another wireframe of the project. */
-  shared: boolean;
-}
-
-/** Where a freshly set link opens its target when the user has not chosen:
- *  null leaves it where the target is placed ("Default" in the Inspector's
- *  "Opens in"), a placement pre-selects that region.
- *
- *  TODO(elliott): the default policy. `contentRegionFor(ctx.ownerRoot,
- *  ctx.ownRegionId)` (model/tree.ts) is the region a nav bar's new items
- *  already open their pages in. */
-export function defaultOpensIn(_ctx: OpensInContext): LinkTarget["into"] | null {
-  return null;
 }

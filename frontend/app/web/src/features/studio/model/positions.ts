@@ -6,7 +6,7 @@ import { produce } from "immer";
 import { RETIRED_TYPES } from "../catalog";
 import type { PageLike } from "./applyOps";
 import { migrateComponent } from "./migrate";
-import { blankDocument, isLayoutNode, regionIds } from "./tree";
+import { blankDocument, isLayoutNode, numberRegions, regionIds } from "./tree";
 import { ComponentNode } from "./types";
 
 export const posBetween = (a: string | null | undefined, b: string | null | undefined): string =>
@@ -69,6 +69,7 @@ export function normalizePage<T extends PageLike>(page: T): T {
       doc.regions = blank.regions;
       return;
     }
+    numberRegions(draft.document.root);
     if (!doc.regions || typeof doc.regions !== "object") doc.regions = {};
     const regions = doc.regions as Record<string, ComponentNode[]>;
     const ids = new Set(regionIds(draft.document.root));

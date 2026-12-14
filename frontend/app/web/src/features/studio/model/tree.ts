@@ -19,6 +19,7 @@ export const DEFAULT_REGION_LABEL = "Content";
 /** Mirrors backend default_page_document (common.py) — keep them in step. */
 export function blankDocument(label: string = DEFAULT_REGION_LABEL): PageDocument {
   const root = newRegion();
+  root.num = 1;
   root.label = label;
   return { root, regions: { [root.id]: [] } };
 }
@@ -41,6 +42,46 @@ export function regionIds(root: LayoutNode): string[] {
 }
 
 export const firstRegionId = (root: LayoutNode): string => regionIds(root)[0];
+
+const isRegionNum = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+
+/** The number the next region added to this page takes: one past the
+ *  highest present. */
+export function nextRegionNum(root: LayoutNode): number {
+  let top = 0;
+  walkNodes(root, (n) => {
+    if (n.kind === "region" && isRegionNum(n.num)) top = Math.max(top, n.num);
+  });
+  return top + 1;
+}
+
+/** Give every region of the tree a number unique within the page: numbers
+ *  present stay, a repeat (a copied region) counts as missing after its
+ *  first, and missing ones follow the highest present in reading order.
+ *  Mirrors backend region_summaries (wireframes.py) — keep them in step, so
+ *  a page never opened since numbering lists the same numbers it will get.
+ *  Mutates `root` (call on a draft); returns whether anything changed. */
+export function numberRegions(root: LayoutNode): boolean {
+  const regions: RegionNode[] = [];
+  walkNodes(root, (n) => {
+    if (n.kind === "region") regions.push(n);
+  });
+  const seen = new Set<number>();
+  const missing: RegionNode[] = [];
+  for (const r of regions) {
+    if (isRegionNum(r.num) && !seen.has(r.num)) seen.add(r.num);
+    else missing.push(r);
+  }
+  let top = Math.max(0, ...seen);
+  for (const r of missing) r.num = ++top;
+  return missing.length > 0;
+}
+
+/** A region's number within its page, if numbered. */
+export function regionNum(root: LayoutNode, id: string): number | null {
+  const found = findNode(root, id);
+  return found?.node.kind === "region" && isRegionNum(found.node.num) ? found.node.num : null;
+}
 
 export interface FoundNode {
   node: LayoutNode;
@@ -177,6 +218,7 @@ export function splitRegion(doc: PageDocument, regionId: string, side: SplitSide
   const dir: SplitNode["dir"] = side === "left" || side === "right" ? "row" : "col";
   const before = side === "left" || side === "top";
   const fresh = newRegion(dir === "row" ? DEFAULT_COLUMN_PX : "auto");
+  fresh.num = nextRegionNum(doc.root);
   // A page's regions are named in creation order: the root (Nav on the shell
   // page, otherwise named from whatever linked to the page), then Content,
   // then side-based names — which give Footer for the usual third band, so a

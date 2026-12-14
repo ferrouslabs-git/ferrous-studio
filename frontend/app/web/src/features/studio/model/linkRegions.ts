@@ -5,7 +5,7 @@
 // single bare region contributes no row of its own (its root is the same
 // rectangle as the parent's outlet region) but an alias instead, so "this
 // region" resolves to the row the user can actually see.
-import { regionDisplayName, regionIds } from "./tree";
+import { regionDisplayName, regionIds, regionNum } from "./tree";
 import { PageDocument } from "./types";
 
 /** One document on the canvas, outermost shell first, the open page last. */
@@ -23,6 +23,8 @@ export interface RegionOption {
    *  as {page_id, region_id} of THIS page, not the element's. */
   pageId: string;
   label: string;
+  /** The region's number within its page (P12.3 → 3). */
+  num: number | null;
   /** Owning page's name, shown when the region belongs to a placed page
    *  (inner levels can repeat labels like "Nav"). */
   note?: string;
@@ -56,6 +58,7 @@ export function composeRegionOptions(levels: readonly ComposedLevel[]): Composed
       id: rid,
       pageId: level.pageId,
       label: regionDisplayName(level.doc.root, rid),
+      num: regionNum(level.doc.root, rid),
       note: i > 0 ? level.name : undefined,
     }));
     options.splice(insertAt, 0, ...rows);

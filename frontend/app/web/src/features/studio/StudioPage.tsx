@@ -77,7 +77,7 @@ import {
 import { diffPage } from "./model/diff";
 import { usePageHistory } from "./model/history";
 import { ComposedLevel, composeRegionOptions } from "./model/linkRegions";
-import { defaultOpensIn, HostOverride, hostOverrideFor } from "./model/linkHost";
+import { HostOverride, hostOverrideFor } from "./model/linkHost";
 import { focusView } from "./model/regionFocus";
 import { firstNavTarget, navDescendants, navLevel, navLinkedPageIds, navRouteLabel, navSubItems, orderPagesByNav } from "./model/navOrder";
 import { byPos, isLegacyDocument, posAfterLast } from "./model/positions";
@@ -169,6 +169,8 @@ function StudioEditor() {
     () => withForeignPages(pages, projectPages.pages, wireframeId),
     [pages, projectPages.pages, wireframeId],
   );
+  /** A page's number in the project (P12); undefined until listed. */
+  const numberOfPage = (id: string): number | undefined => allPages.find((p) => p.id === id)?.number;
   /** A page's home wireframe and that wireframe's pages (for pos keys). */
   const homeOf = useCallback(
     (pageId: string): { wireframeId: string; pages: PageSummary[] } => {
@@ -880,27 +882,6 @@ function StudioEditor() {
     if (allPages.some((p) => p.id === target.pageId)) {
       openLinkedPage(target.pageId, undefined, target.regionId, hostOverrideFor(target, allPages, isOwnPage) ?? undefined);
     } else toast("The linked page no longer exists");
-  };
-
-  /** A link picked from the menu: where it opens starts from the default
-   *  (defaultOpensIn), which "Opens in" then changes. */
-  const setLinkFromPicker = (sel: ElementSel, target: LinkTarget | null) => {
-    const linked = target && target.pageId !== BACK_PAGE_ID ? allPages.find((p) => p.id === target.pageId) : null;
-    const owner = recordOfCmp(sel.cmpId);
-    const loc = owner ? locateCmp(owner.document, sel.cmpId) : null;
-    if (!target || !linked || linked.presentation || !owner || !loc) {
-      commitLink(sel, target);
-      return;
-    }
-    const into = defaultOpensIn({
-      componentType: loc.list[loc.index].type,
-      ownerPageId: owner.id,
-      ownerRoot: owner.document.root,
-      ownRegionId: loc.region,
-      target: linked,
-      shared: !isOwnPage(linked.id),
-    });
-    commitLink(sel, into ? { ...target, into } : target);
   };
 
   /** `just` names the element's page and component outright — for a
@@ -1879,6 +1860,7 @@ function StudioEditor() {
             <Inspector
               page={page}
               documents={[page.document, ...host.map((h) => h.doc)]}
+              documentPageNumbers={[page.id, ...host.map((h) => h.pageId)].map((id) => numberOfPage(id))}
               pages={pages}
               projectPages={projectPages.pages}
               wireframeId={wireframeId}
@@ -1928,8 +1910,7 @@ function StudioEditor() {
               onRemoveElement={(sel) => {
                 if (isElKey(sel.key)) runCmp(sel.cmpId, (d, c) => A.removeElement(d, c, sel.cmpId, sel.key.slice(EL_PREFIX.length)));
               }}
-              onSetLink={setLinkFromPicker}
-              onSetLinkOpensIn={commitLink}
+              onSetLink={commitLink}
               onCreateLinkedPage={(sel, regionId, presentation) => void createLinkedPage(sel, regionId, undefined, presentation)}
               onHoverLinkRegion={setLinkHotRegion}
               linkRegions={linkRegions}

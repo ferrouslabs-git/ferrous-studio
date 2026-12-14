@@ -4,9 +4,12 @@ import {
   enclosingRegionId,
   fallbackRegionId,
   fixedWidthDemand,
+  nextRegionNum,
   nodePath,
+  numberRegions,
   regionDisplayName,
   regionIds,
+  regionNum,
   setRegionDir,
   SHELL_REGION_LABEL,
   splitRegion,
@@ -249,5 +252,33 @@ describe("automatic region names", () => {
   it("defaults a blank page to Content, not Nav", () => {
     const doc = blankDocument();
     expect(regionDisplayName(doc.root, doc.root.id)).toBe("Content");
+  });
+});
+
+describe("region numbers", () => {
+  it("numbers unnumbered regions after the highest, a repeat counting as missing", () => {
+    const root: LayoutNode = {
+      kind: "split",
+      id: "s",
+      dir: "row",
+      size: { fr: 1 },
+      children: [
+        { kind: "region", id: "a", size: { fr: 1 } },
+        { kind: "region", id: "b", num: 4, size: { fr: 1 } },
+        { kind: "region", id: "c", num: 4, size: { fr: 1 } },
+        { kind: "region", id: "d", num: 2, size: { fr: 1 } },
+      ],
+    };
+    expect(numberRegions(root)).toBe(true);
+    expect(["a", "b", "c", "d"].map((id) => regionNum(root, id))).toEqual([5, 4, 6, 2]);
+    expect(numberRegions(root)).toBe(false);
+  });
+
+  it("gives a split's new region the next number", () => {
+    const doc = blankDocument();
+    const first = splitRegion(doc, doc.root.id, "bottom")!;
+    const second = splitRegion(doc, first, "right")!;
+    expect([regionNum(doc.root, first), regionNum(doc.root, second)]).toEqual([2, 3]);
+    expect(nextRegionNum(doc.root)).toBe(4);
   });
 });

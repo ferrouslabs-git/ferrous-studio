@@ -1,26 +1,25 @@
-// The element link control: what following this element does. The menu
-// discloses progressively — Region (a new page placed in one of the visible
-// composition's regions — the open page's AND its ancestor shells', the
-// outlet model), New page (stand-alone, or an overlay), Page (any existing
-// page: top-level ones first, then pages placed in a region, which open
-// inside their host exactly as a nav item's page does) and Back. Hovering a region row reports it upward so the canvas
-// can outline the region it would replace. The menu expands in flow: the
-// inspector body scrolls, so an absolutely positioned dropdown would be
-// clipped by its overflow.
+// The element link control, chosen in two stages:
 //
-// Region also lists the project's EXISTING regions (any page with more than
-// one): linking to one opens just that region of its page, reused rather
-// than copied (see model/regionFocus.ts).
+//   1. Target — where following the element opens its content: any region of
+//      the composition on the canvas (the open page's AND its ancestor
+//      shells', parent and child regions alike), the whole screen, or over
+//      the page as a modal or drawer. Hovering a region row outlines it on
+//      the canvas.
+//   2. Content — what opens there: a new blank page (placed in the target
+//      region, the outlet model), or an existing page or region, searchable
+//      by name or number (P12, P12.3). An existing page not placed in the
+//      target region opens there through the link's `into`.
 //
-// Page also lists the pages of the project's other wireframes, grouped under
-// each wireframe's name: linking to one shares it (it opens inside this
-// wireframe's shell, and edits to it show everywhere it is used).
+// Back (previous page) and None sit beside the targets. The menu expands in
+// flow: the inspector body scrolls, so an absolutely positioned dropdown
+// would be clipped by its overflow.
 import { Fragment, KeyboardEvent, useEffect, useMemo, useState } from "react";
 import type { ProjectPageSummary } from "../../project/wireframes/wireframesApi";
 import type { PageSummary } from "../../projects/projectsApi";
-import { ComposedRegions } from "../model/linkRegions";
-import { RegionChoice, regionLinkChoices, regionLinkName } from "../model/regionFocus";
-import { sharedLinkGroups, sharedPageName } from "../model/sharedPages";
+import { ComposedRegions, RegionOption } from "../model/linkRegions";
+import { ContentChoice, contentChoices, LinkWhere, linkFor, matchesQuery, pageRef, regionRef, sameWhere, whereOf } from "../model/linkTarget";
+import { regionLinkName } from "../model/regionFocus";
+import { pathName, sharedPageName } from "../model/sharedPages";
 import { BACK_PAGE_ID, LinkTarget, PagePresentation, PRESENTATION_LABELS } from "../model/types";
 import { pageDisplayName } from "./PageSelect";
 
@@ -43,16 +42,17 @@ export function linkChoices(pages: readonly PageSummary[]): { page: PageSummary;
   return [...roots, ...placed].map((p) => ({ page: p, label: rootIds.has(p.id) ? p.name : pageDisplayName(p, pages) }));
 }
 
-type View = "menu" | "regions" | "new" | "pages";
+const OVERLAYS: { presentation: PagePresentation; label: string }[] = [
+  { presentation: "modal", label: "Modal" },
+  { presentation: "drawer", label: "Right drawer" },
+  { presentation: "drawer-left", label: "Left drawer" },
+];
 
-/** One row of the Page view: this wireframe's pages, then each other
- *  wireframe's under a `group` heading (set on its first row only). */
-interface PageRow {
-  page: PageSummary;
-  label: string;
-  group?: string;
-  /** The other wireframe a shared page lives in; absent for this one's. */
-  wireframe?: string;
+/** The project's pages as the content list reads them; until the project
+ *  listing loads, this wireframe's own pages stand in (without regions). */
+function asProjectPages(pages: readonly PageSummary[], projectPages: readonly ProjectPageSummary[], wireframeId: string): ProjectPageSummary[] {
+  if (projectPages.length) return [...projectPages];
+  return pages.map((p) => ({ ...p, wireframe_id: wireframeId, wireframe_name: "", wireframe_status: "active", regions: [] }));
 }
 
 export function LinkPicker({
@@ -80,70 +80,45 @@ export function LinkPicker({
   onHoverRegion?(regionId: string | null): void;
 }) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>("menu");
+  /** Null on stage one; the chosen target on stage two. */
+  const [where, setWhere] = useState<LinkWhere | null>(null);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
 
+  const all = useMemo(() => asProjectPages(pages, projectPages, wireframeId), [pages, projectPages, wireframeId]);
+  const numberOf = useMemo(() => new Map(all.map((p) => [p.id, p.number])), [all]);
+  const optionRef = (o: RegionOption) => regionRef(numberOf.get(o.pageId), o.num);
+
   const isBack = link?.pageId === BACK_PAGE_ID;
-  const targetPage = link && !isBack ? pages.find((p) => p.id === link.pageId) ?? null : null;
-  const sharedTarget = link && !isBack && !targetPage ? projectPages.find((p) => p.id === link.pageId) ?? null : null;
-  const regionName = link?.regionId ? regionLinkName({ pageId: link.pageId, regionId: link.regionId }, projectPages, wireframeId) : null;
-  const summary = !link
-    ? "None"
-    : isBack
-      ? "‹ Back (previous page)"
-      : link.regionId && (targetPage || sharedTarget)
-        ? regionName ?? "Missing region"
-        : targetPage
-        ? pageDisplayName(targetPage, pages)
-        : sharedTarget
-          ? sharedPageName(sharedTarget, projectPages)
-          : "Missing page";
+  const current = useMemo(() => whereOf(link, all), [link, all]);
 
-  // Every page can be linked to: placed pages already are, by nav items, and
-  // the one a list's Edit button should open is usually one of them. Top-level
-  // pages come first; a placed page is named by its path ("Home ▸ Edit").
-  // Other wireframes' pages follow, one group per wireframe.
-  const choices = useMemo<PageRow[]>(() => {
-    const own: PageRow[] = linkChoices(pages);
-    const shared = sharedLinkGroups(projectPages, wireframeId).flatMap((g) =>
-      g.choices.map((c, i) => ({ page: c.page, label: c.label, group: i === 0 ? g.wireframeName : undefined, wireframe: g.wireframeName })),
-    );
-    return [...own, ...shared];
-  }, [pages, projectPages, wireframeId]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return choices;
-    // A group heading belongs to whichever of its rows survive the filter.
-    const out: PageRow[] = [];
-    let lastWireframe: string | undefined;
-    for (const c of choices) {
-      const { wireframe } = c;
-      const hit = c.label.toLowerCase().includes(q) || (c.page.route ?? "").toLowerCase().includes(q)
-        || (!!wireframe && wireframe.toLowerCase().includes(q));
-      if (!hit) continue;
-      out.push({ ...c, group: wireframe && wireframe !== lastWireframe ? wireframe : undefined });
-      lastWireframe = wireframe;
-    }
-    return out;
-  }, [choices, query]);
+  /** Name of a target: a listed region's number and label, else the region
+   *  looked up project-wide (set from another view). */
+  const whereName = (w: LinkWhere): string => {
+    if (w.kind === "screen") return "Whole screen";
+    if (w.kind === "overlay") return OVERLAYS.find((o) => o.presentation === w.presentation)?.label ?? "Overlay";
+    const listed = regions.options.find((o) => o.pageId === w.pageId && o.id === w.regionId);
+    if (listed) return [optionRef(listed), listed.label, listed.note && `· ${listed.note}`].filter(Boolean).join(" ");
+    const page = all.find((p) => p.id === w.pageId);
+    const r = page?.regions?.find((x) => x.id === w.regionId);
+    const name = regionLinkName({ pageId: w.pageId, regionId: w.regionId }, all, wireframeId);
+    return name ? [regionRef(page?.number, r?.num), name].filter(Boolean).join(" ") : "Missing region";
+  };
 
-  // Existing regions a link may open, filtered by the same search box idea
-  // as pages; a wireframe heading belongs to whichever rows survive.
-  const regionChoices = useMemo(() => regionLinkChoices(projectPages, wireframeId), [projectPages, wireframeId]);
-  const filteredRegions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return regionChoices;
-    const out: RegionChoice[] = [];
-    let lastWireframe: string | undefined;
-    for (const c of regionChoices) {
-      const { wireframe } = c;
-      if (!c.label.toLowerCase().includes(q) && !(wireframe && wireframe.toLowerCase().includes(q))) continue;
-      out.push({ ...c, group: wireframe && wireframe !== lastWireframe ? wireframe : undefined });
-      lastWireframe = wireframe;
-    }
-    return out;
-  }, [regionChoices, query]);
+  /** Name of the linked content: "P14 Home ▸ Edit" / "P14.2 Home ▸ Edit ▸ Form". */
+  const contentName = (target: LinkTarget): string => {
+    const page = all.find((p) => p.id === target.pageId);
+    if (!page) return "Missing page";
+    const byId = new Map(all.map((p) => [p.id, p]));
+    const path = page.wireframe_id === wireframeId || !page.wireframe_name ? pathName(page, byId) : sharedPageName(page, all);
+    if (!target.regionId) return [pageRef(page.number), path].filter(Boolean).join(" ");
+    const r = page.regions?.find((x) => x.id === target.regionId);
+    if (!r && page.regions?.length) return "Missing region";
+    return [regionRef(page.number, r?.num), r ? `${path} ▸ ${r.label}` : path].filter(Boolean).join(" ");
+  };
+
+  const choices = useMemo<ContentChoice[]>(() => (where ? contentChoices(where, all, wireframeId) : []), [where, all, wireframeId]);
+  const filtered = useMemo(() => choices.filter((c) => matchesQuery(c, query)), [choices, query]);
 
   const hover = (regionId: string | null) => onHoverRegion?.(regionId);
   // The picker can unmount mid-hover (selection change, page switch): never
@@ -152,194 +127,140 @@ export function LinkPicker({
 
   const close = () => {
     setOpen(false);
-    setView("menu");
+    setWhere(null);
     setQuery("");
     hover(null);
   };
-  const backToMenu = () => {
-    setView("menu");
+  const toStage = (next: LinkWhere | null) => {
+    setWhere(next);
     setQuery("");
-    hover(null);
+    setHighlight(0);
+    hover(next?.kind === "region" ? next.regionId : null);
   };
   const pick = (target: LinkTarget | null) => {
     onSet(target);
     close();
   };
-  const create = (regionId: string | null, presentation?: PagePresentation) => {
-    onCreatePage(regionId, presentation);
+  const createBlank = (w: LinkWhere) => {
+    onCreatePage(w.kind === "region" ? w.regionId : null, w.kind === "overlay" ? w.presentation : undefined);
     close();
+  };
+  const pickContent = (c: ContentChoice) => {
+    if (where) pick(linkFor(where, c, all));
   };
 
   const own = ownRegionId ? regions.alias[ownRegionId] ?? ownRegionId : null;
+  const isCurrentContent = (c: ContentChoice) =>
+    !!link && sameWhere(where, current) && c.pageId === link.pageId && (c.regionId ?? null) === (link.regionId ?? null);
 
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") { setHighlight((h) => Math.min(h + 1, filtered.length - 1)); e.preventDefault(); }
     else if (e.key === "ArrowUp") { setHighlight((h) => Math.max(h - 1, 0)); e.preventDefault(); }
-    else if (e.key === "Enter") { if (filtered[highlight]) pick({ pageId: filtered[highlight].page.id }); e.preventDefault(); }
+    else if (e.key === "Enter") { if (filtered[highlight]) pickContent(filtered[highlight]); e.preventDefault(); }
     else if (e.key === "Escape") close();
   };
 
   return (
     <div className="link-picker" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
       <button type="button" className="link-trigger" disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
-        <span className="name">{summary}</span>
+        {!link ? (
+          <span className="name">None</span>
+        ) : isBack ? (
+          <span className="name">‹ Back (previous page)</span>
+        ) : (
+          <span className="link-summary">
+            <span className="name"><span className="link-stage">Target</span>{current ? whereName(current) : "—"}</span>
+            <span className="name"><span className="link-stage">Content</span>{contentName(link)}</span>
+          </span>
+        )}
         <span className="caret">▾</span>
       </button>
 
-      {open && view === "menu" && (
-        <div className="link-menu">
-          <div className={`link-opt${!link ? " active" : ""}`} onClick={() => pick(null)}>None</div>
-          <div className="link-opt" onClick={() => setView("regions")}>
-            <span className="name">Region</span>
-            <span className="caret">›</span>
-          </div>
-          <div className="link-opt" onClick={() => setView("new")}>
-            <span className="name">New page</span>
-            <span className="caret">›</span>
-          </div>
-          <div className="link-opt" onClick={() => setView("pages")}>
-            <span className="name">Page</span>
-            <span className="caret">›</span>
-          </div>
-          <div className={`link-opt${isBack ? " active" : ""}`} onClick={() => pick({ pageId: BACK_PAGE_ID })}>‹ Back (previous page)</div>
-        </div>
-      )}
-
-      {open && view === "regions" && (
+      {open && !where && (
         <div className="link-menu" onMouseLeave={() => hover(null)}>
-          <div className="link-opt back" onClick={backToMenu}>‹ All link options</div>
-          <div className="link-group">New page in region</div>
-          {regions.options.map((o) => (
-            <div key={o.id} className="link-opt" onMouseEnter={() => hover(o.id)} onClick={() => create(o.id)}>
-              <span className="name">{o.label}</span>
-              {o.id === own ? <span className="link-note">this region</span> : o.note && <span className="link-note">{o.note}</span>}
-            </div>
-          ))}
-          {regionChoices.length > 0 && (
-            <>
-              <div className="link-group">Existing region</div>
-              <input
-                className="link-search"
-                placeholder="Search regions…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <div className="link-pages" onMouseEnter={() => hover(null)}>
-                {filteredRegions.map((c) => (
-                  <Fragment key={`${c.page.id}:${c.regionId}`}>
-                    {c.group && <div className="link-group">{c.group}</div>}
-                    <div
-                      className={`link-opt${c.page.id === link?.pageId && c.regionId === link.regionId ? " active" : ""}`}
-                      onClick={() => pick({ pageId: c.page.id, regionId: c.regionId })}
-                    >
-                      <span className="name">{c.label}</span>
-                    </div>
-                  </Fragment>
-                ))}
-                {filteredRegions.length === 0 && <div className="link-empty">No regions match “{query}”</div>}
+          <div className="link-step">1 · Choose the target</div>
+          <div className={`link-opt${!link ? " active" : ""}`} onMouseEnter={() => hover(null)} onClick={() => pick(null)}>None</div>
+          <div className="link-group">Region</div>
+          {regions.options.map((o) => {
+            const w: LinkWhere = { kind: "region", pageId: o.pageId, regionId: o.id };
+            return (
+              <div
+                key={`${o.pageId}:${o.id}`}
+                className={`link-opt${sameWhere(w, current) ? " active" : ""}`}
+                onMouseEnter={() => hover(o.id)}
+                onClick={() => toStage(w)}
+              >
+                {optionRef(o) && <span className="link-ref">{optionRef(o)}</span>}
+                <span className="name">{o.label}</span>
+                {o.id === own ? <span className="link-note">this region</span> : o.note && <span className="link-note">{o.note}</span>}
+                <span className="caret">›</span>
               </div>
-            </>
-          )}
+            );
+          })}
+          <div className="link-group">Page</div>
+          <div
+            className={`link-opt${current?.kind === "screen" ? " active" : ""}`}
+            onMouseEnter={() => hover(null)}
+            onClick={() => toStage({ kind: "screen" })}
+          >
+            <span className="name">Whole screen</span>
+            <span className="caret">›</span>
+          </div>
+          {OVERLAYS.map((o) => {
+            const w: LinkWhere = { kind: "overlay", presentation: o.presentation };
+            return (
+              <div key={o.presentation} className={`link-opt${sameWhere(w, current) ? " active" : ""}`} onMouseEnter={() => hover(null)} onClick={() => toStage(w)}>
+                <span className="name">{o.label}</span>
+                <span className="caret">›</span>
+              </div>
+            );
+          })}
+          <div className={`link-opt${isBack ? " active" : ""}`} onMouseEnter={() => hover(null)} onClick={() => pick({ pageId: BACK_PAGE_ID })}>
+            ‹ Back (previous page)
+          </div>
         </div>
       )}
 
-      {open && view === "new" && (
+      {open && where && (
         <div className="link-menu">
-          <div className="link-opt back" onClick={backToMenu}>‹ All link options</div>
-          <div className="link-opt" onClick={() => create(null)}>New page…</div>
-          <div className="link-opt" onClick={() => create(null, "modal")}>Modal…</div>
-          <div className="link-opt" onClick={() => create(null, "drawer")}>Right drawer…</div>
-          <div className="link-opt" onClick={() => create(null, "drawer-left")}>Left drawer…</div>
-        </div>
-      )}
-
-      {open && view === "pages" && (
-        <div className="link-menu">
-          <div className="link-opt back" onClick={backToMenu}>‹ All link options</div>
+          <div className="link-opt back" onClick={() => toStage(null)}>
+            <span className="name">‹ {whereName(where)}</span>
+          </div>
+          <div className="link-step">2 · Choose the content</div>
+          <div className="link-opt" onClick={() => createBlank(where)}>
+            {where.kind === "overlay" ? `New blank ${PRESENTATION_LABELS[where.presentation]}…` : "New blank page…"}
+          </div>
+          <div className="link-group">Existing</div>
           <input
             autoFocus
             className="link-search"
-            placeholder="Search pages…"
+            placeholder="Search by name or number…"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setHighlight(0); }}
             onKeyDown={onSearchKey}
           />
           <div className="link-pages">
-            {filtered.map(({ page: p, label, group }, i) => (
-              <Fragment key={p.id}>
-                {group && <div className="link-group">{group}</div>}
-                <div
-                  className={`link-opt${p.id === link?.pageId && !link.regionId ? " active" : ""}${i === highlight ? " highlight" : ""}`}
-                  onMouseEnter={() => setHighlight(i)}
-                  onClick={() => pick({ pageId: p.id })}
-                >
-                  <span className="name">{label}</span>
-                  {p.presentation && <span className="link-note">{PRESENTATION_LABELS[p.presentation]}</span>}
-                </div>
-              </Fragment>
-            ))}
-            {filtered.length === 0 && <div className="link-empty">No pages match “{query}”</div>}
+            {filtered.map((c, i) => {
+              const heading = c.wireframe && c.wireframe !== filtered[i - 1]?.wireframe ? c.wireframe : null;
+              return (
+                <Fragment key={`${c.pageId}:${c.regionId ?? ""}`}>
+                  {heading && <div className="link-group">{heading}</div>}
+                  <div
+                    className={`link-opt${c.regionId ? " sub" : ""}${isCurrentContent(c) ? " active" : ""}${i === highlight ? " highlight" : ""}`}
+                    onMouseEnter={() => setHighlight(i)}
+                    onClick={() => pickContent(c)}
+                  >
+                    {c.ref && <span className="link-ref">{c.ref}</span>}
+                    <span className="name">{c.label}</span>
+                    {c.presentation && <span className="link-note">{PRESENTATION_LABELS[c.presentation]}</span>}
+                  </div>
+                </Fragment>
+              );
+            })}
+            {filtered.length === 0 && (
+              <div className="link-empty">{query ? `Nothing matches “${query}”` : "Nothing to open here yet"}</div>
+            )}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** "Opens in": the region of the visible composition a link's target renders
- *  in. A menu rather than a native select, so hovering a row can outline its
- *  region on the canvas (a select's options report no hover). */
-export function OpensInPicker({
-  options, into, unlistedName, disabled, onPick, onHoverRegion,
-}: {
-  /** The composition's regions the target may open in, in visual order. */
-  options: ComposedRegions["options"];
-  into: NonNullable<LinkTarget["into"]> | null;
-  /** Name for an `into` that is not among `options` (set from another view,
-   *  or since removed); null when it is listed or there is none. */
-  unlistedName: string | null;
-  disabled: boolean;
-  onPick(into: NonNullable<LinkTarget["into"]> | null): void;
-  onHoverRegion?(regionId: string | null): void;
-}) {
-  const [open, setOpen] = useState(false);
-  // The menu can unmount mid-hover: never leave a stale outline behind.
-  useEffect(() => () => onHoverRegion?.(null), [onHoverRegion]);
-
-  const close = () => {
-    setOpen(false);
-    onHoverRegion?.(null);
-  };
-  const pick = (next: NonNullable<LinkTarget["into"]> | null) => {
-    onPick(next);
-    close();
-  };
-  const name = (o: ComposedRegions["options"][number]) => (o.note ? `${o.label} · ${o.note}` : o.label);
-  const current = into ? options.find((o) => o.pageId === into.pageId && o.id === into.regionId) : null;
-  const summary = !into ? "Default" : current ? name(current) : unlistedName ?? "Missing region";
-
-  return (
-    <div className="link-picker" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-      <button type="button" className="link-trigger" disabled={disabled} onClick={() => (open ? close() : setOpen(true))}>
-        <span className="name">{summary}</span>
-        <span className="caret">▾</span>
-      </button>
-      {open && (
-        <div className="link-menu" onMouseLeave={() => onHoverRegion?.(null)}>
-          <div className={`link-opt${!into ? " active" : ""}`} onMouseEnter={() => onHoverRegion?.(null)} onClick={() => pick(null)}>
-            Default
-          </div>
-          {options.map((o) => (
-            <div
-              key={`${o.pageId}:${o.id}`}
-              className={`link-opt${o === current ? " active" : ""}`}
-              onMouseEnter={() => onHoverRegion?.(o.id)}
-              onClick={() => pick({ pageId: o.pageId, regionId: o.id })}
-            >
-              <span className="name">{o.label}</span>
-              {o.note && <span className="link-note">{o.note}</span>}
-            </div>
-          ))}
         </div>
       )}
     </div>

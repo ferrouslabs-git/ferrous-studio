@@ -25,6 +25,7 @@ export function serializePage(page: PageLike & { id?: string; placement?: PagePl
   const embed = (node: LayoutNode): Record<string, unknown> => {
     if (node.kind === "region") {
       const out: Record<string, unknown> = { kind: "region", id: node.id, size: node.size };
+      if (node.num) out.num = node.num;
       if (node.label) out.label = node.label;
       if (node.dir) out.dir = node.dir;
       if (node.bg) out.bg = node.bg;
