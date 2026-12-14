@@ -537,7 +537,18 @@ export function setComponentLayout(draft: Draft, _ctx: ActionContext, id: string
   const cmp = cmpById(draft, id);
   if (!cmp || !COMPONENTS[cmp.type]?.layouts.some((l) => l.id === layout)) return;
   cmp.layout = layout;
+  // A canvas sizes through its Layout alone: Fill means the region's box, so
+  // a box height left by the resize grips must go (float keeps it -- there it
+  // is the overlay's geometry).
+  if (cmp.type === "canvas" && layout === "fill") clearCanvasBox(cmp);
   return { selectCmpId: id };
+}
+
+/** Drops the grip-set box height from a canvas, so its Layout decides. */
+function clearCanvasBox(cmp: ComponentNode): void {
+  if (!cmp.props) return;
+  delete cmp.props.h;
+  if (!Object.keys(cmp.props).length) delete cmp.props;
 }
 
 const CMP_MIN_W = 40;
@@ -568,6 +579,9 @@ export function setComponentSize(
       props.h = Math.max(CMP_MIN_H, Math.round(size.h));
       // A fixed height replaces "fill region" — the two cannot both hold.
       if (props.size === "fill") delete props.size;
+      // A canvas's fill lives in its Layout: dragging its height makes it a
+      // fixed-height canvas, so the Inspector says what the canvas does.
+      if (cmp.type === "canvas" && cmp.layout === "fill") cmp.layout = "fixed";
     }
   }
   if (!Object.keys(props).length) delete cmp.props;

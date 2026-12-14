@@ -18,6 +18,7 @@ import {
   setComponentHeight,
   setComponentPosition,
   setComponentShape,
+  setComponentLayout,
   setComponentSize,
   setComponentCanvas,
   setComponentType,
@@ -462,6 +463,31 @@ describe("component sizing", () => {
     const p = page([{ id: "c1", type: "list", label: "Users", pos: "a0", props: { size: "fill" } }]);
     setComponentSize(p, ctx, "c1", { h: 300 });
     expect(listOf(p)[0].props).toEqual({ h: 300 });
+  });
+
+  it("a height drag turns a Fill canvas into a fixed-height one", () => {
+    const p = page([{ id: "c1", type: "canvas", label: "Canvas", pos: "a0", layout: "fill" }]);
+    setComponentSize(p, ctx, "c1", { h: 407 });
+    expect(listOf(p)[0].layout).toBe("fixed");
+    expect(listOf(p)[0].props).toEqual({ h: 407 });
+  });
+
+  it("a width drag leaves a Fill canvas filling", () => {
+    const p = page([{ id: "c1", type: "canvas", label: "Canvas", pos: "a0", layout: "fill" }]);
+    setComponentSize(p, ctx, "c1", { w: 500 });
+    expect(listOf(p)[0].layout).toBe("fill");
+  });
+
+  it("choosing Fill clears a canvas's box height, keeping its width", () => {
+    const p = page([{ id: "c1", type: "canvas", label: "Canvas", pos: "a0", layout: "fixed", props: { h: 407, w: 500 } }]);
+    setComponentLayout(p, ctx, "c1", "fill");
+    expect(listOf(p)[0].props).toEqual({ w: 500 });
+  });
+
+  it("choosing Float keeps a canvas's box as its overlay geometry", () => {
+    const p = page([{ id: "c1", type: "canvas", label: "Canvas", pos: "a0", layout: "fixed", props: { h: 407 } }]);
+    setComponentLayout(p, ctx, "c1", "float");
+    expect(listOf(p)[0].props).toEqual({ h: 407 });
   });
 
   it("grows the named layout nodes in the same step", () => {

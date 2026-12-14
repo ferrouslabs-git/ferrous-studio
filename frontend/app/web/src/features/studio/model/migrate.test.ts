@@ -329,3 +329,17 @@ describe("guessColumnKind", () => {
     expect(guessColumnKind("Count", ["42", "x1"])).toBe("text");
   });
 });
+
+describe("migrateComponent: canvas fill", () => {
+  it("drops a box height a Fill canvas kept from its grips", () => {
+    const c: ComponentNode = { id: "c1", type: "canvas", label: "Canvas", pos: "a0", shape: "plain", layout: "fill", props: { h: 407 } };
+    migrateComponent(c);
+    expect(c.props).toBeUndefined();
+  });
+
+  it("leaves a fixed canvas's box height alone", () => {
+    const c: ComponentNode = { id: "c1", type: "canvas", label: "Canvas", pos: "a0", shape: "plain", layout: "fixed", props: { h: 407 } };
+    migrateComponent(c);
+    expect(c.props).toEqual({ h: 407 });
+  });
+});

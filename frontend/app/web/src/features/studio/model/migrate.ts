@@ -364,6 +364,12 @@ export function migrateComponent(cmp: ComponentNode): void {
     cmp.shape = cmp.layout === "vertical" ? "icons" : "plain";
   }
   if (cmp.shape === undefined) migrateShapeless(cmp);
+  // A Fill canvas once kept a box height from its resize grips (2026-12),
+  // which pinned it while the Inspector still said "Fill region". Fill wins.
+  if (cmp.type === "canvas" && cmp.layout === "fill" && cmp.props) {
+    delete cmp.props.h;
+    if (!Object.keys(cmp.props).length) delete cmp.props;
+  }
   // A wizard was a form shape until it became its own component (FS-REQ-89):
   // the type changes and its steps, fields and buttons carry straight over.
   // Before migrateElements, which drops steps from any form.
