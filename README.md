@@ -75,12 +75,12 @@ authorisation**.
 | Platform | `platform_viewer` | `accounts:read` |
 | Organisation | `account_admin` | `account:delete`, `account:read`, `members:manage`, `members:invite`, `integrations:manage`, `audit:read`, `data:read`, `data:write`, `tasks:create`, `board:read`, `board:write`, `board:tokens`, `feedback:create` |
 | Organisation | `account_member` | `account:read`, `data:read`, `members:invite`, `tasks:create`, `board:read`, `feedback:create` |
-| Organisation | `account_viewer` | `account:read`, `data:read`, `board:read` |
+| Organisation | `account_viewer` | `account:read`, `data:read`, `board:read`, `feedback:create` |
 
 > **Only the organisation admin writes content.** Members and viewers read it.
-> A member's three additions are inviting people (member/viewer only — see the
-> subset rule below), pinning tasks to a wireframe, and raising feedback
-> against a deployed environment. `tasks:create` and `feedback:create` are
+> Both may also raise feedback against a deployed environment. A member's two
+> additions over a viewer are inviting people (member/viewer only — see the
+> subset rule below) and pinning tasks to a wireframe. `tasks:create` and `feedback:create` are
 > deliberately narrower than `data:write` / `board:write`: each authorises
 > creating one kind of thing and nothing else — not editing it, not resolving
 > it, not deleting it, not even your own.

@@ -33,7 +33,7 @@ export interface ProjectContextValue {
   canAddTasks: boolean;
   /**
    * Whether feedback may be raised against this project's deployed
-   * environments. Members get this without `canWrite`, and like `canAddTasks`
+   * environments. Members and viewers get this without `canWrite`, and like `canAddTasks`
    * the lock does NOT narrow it: an environment is live whatever a design
    * version says, so freezing v1 must not silence the people testing it.
    */

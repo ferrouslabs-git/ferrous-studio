@@ -398,7 +398,7 @@ function EditUserDrawer({
         label="Role"
         hint={
           canChangeRole
-            ? "Admins manage users and invitations; members create and edit projects; viewers have read-only access."
+            ? "Admins manage users and invitations; members create and edit projects; viewers have read-only access and can raise feedback."
             : "You cannot change your own role."
         }
       >

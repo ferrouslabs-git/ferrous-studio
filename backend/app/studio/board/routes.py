@@ -2179,10 +2179,11 @@ async def _require_environment(db: AsyncSession, board: Board, slug: str) -> Non
 # ── Feedback ─────────────────────────────────────────────────────────────
 #
 # What an organisation user noticed in one of those environments. This is the
-# one board route an organisation *member* may write to: ``feedback:create``
-# opens the POST below and nothing else, the same shape as ``tasks:create`` on
-# wireframe annotations. A member cannot triage, edit or delete a report --
-# not even their own -- because each of those is board:write.
+# one board route an organisation *member* or *viewer* may write to:
+# ``feedback:create`` opens the POST below and nothing else, the same shape as
+# ``tasks:create`` on wireframe annotations. Neither can triage, edit or
+# delete a report -- not even their own -- because each of those is
+# board:write.
 #
 # Reports are deliberately not requirements: a report is what was seen, in the
 # reporter's words, against the environment they saw it in. An admin triages

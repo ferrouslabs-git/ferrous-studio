@@ -2,8 +2,8 @@
 // people found when they went there, and (the Maintenance log tab) the support
 // hours the fixes are paid for from.
 //
-// This is the one delivery section an organisation *member* can write to. They
-// raise reports; only an admin triages, corrects or deletes one, so the page
+// This is the one delivery section an organisation *member* or *viewer* can
+// write to. They raise reports; only an admin triages, corrects or deletes one, so the page
 // has two readings of the same table -- see `canWrite` versus
 // `canRaiseFeedback` below. Neither is narrowed by a locked version: an
 // environment stays live whatever a frozen design version says, and freezing

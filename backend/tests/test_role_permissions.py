@@ -8,7 +8,8 @@ route -- and both fail *open* when someone gets them wrong: a stray
 are that backstop, and the place where each of the two deliberate exceptions
 has to be argued for in writing.
 
-The exceptions, all three belonging to the member role:
+The exceptions, all three held by the member role and the second by the viewer
+role too:
   * ``tasks:create`` -- pin a task to a wireframe, and nothing else.
   * ``feedback:create`` -- raise one report against a deployed environment,
     and attach screenshots to a report they raised. Not triaging one, not
@@ -88,17 +89,16 @@ def test_member_and_viewer_hold_no_write_permission():
     assert not _permissions(VIEWER) & WRITE_PERMISSIONS
 
 
-def test_member_adds_exactly_three_things_to_a_viewer():
+def test_member_adds_exactly_two_things_to_a_viewer():
     """Spelling out the difference stops it drifting a permission at a time."""
     assert _permissions(MEMBER) - _permissions(VIEWER) == {
         "tasks:create",
         "members:invite",
-        "feedback:create",
     }
 
 
-def test_viewer_is_read_only_throughout():
-    assert _permissions(VIEWER) == {"account:read", "data:read", "board:read"}
+def test_viewer_only_reads_and_raises_feedback():
+    assert _permissions(VIEWER) == {"account:read", "data:read", "board:read", "feedback:create"}
 
 
 def test_neither_member_nor_viewer_manages_members():

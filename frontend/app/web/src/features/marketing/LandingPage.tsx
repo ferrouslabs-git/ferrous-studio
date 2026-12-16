@@ -94,7 +94,7 @@ const FEATURES = [
   },
   {
     title: "Bring your own stakeholders",
-    body: "Invite your colleagues as admins, members or viewers. A member walks the screens, raises feedback and pins tasks. A viewer sees everything and changes nothing. Nobody waits for us to forward a screenshot.",
+    body: "Invite your colleagues as admins, members or viewers. A member walks the screens, raises feedback and pins tasks. A viewer sees everything and can raise feedback, but changes nothing. Nobody waits for us to forward a screenshot.",
   },
 ];
 

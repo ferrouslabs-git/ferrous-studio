@@ -21,15 +21,15 @@ export type SessionStatus = "loading" | "anonymous" | "ready";
 // auth_config.yaml is the source of truth and the server decides every
 // request; these sets only mirror it so the UI can hide what would 403.
 //
-// Only the admin writes content. A member reads everything and may do exactly
-// three more things: pin a task to a wireframe, raise feedback against a
-// deployed environment, and invite member/viewer.
+// Only the admin writes content. Members and viewers read everything and may
+// raise feedback against a deployed environment; a member may also pin a task
+// to a wireframe and invite member/viewer.
 /** data:write */
 const WRITE_ACCOUNT_ROLES = new Set(["account_admin"]);
 /** tasks:create */
 const TASK_ACCOUNT_ROLES = new Set(["account_admin", "account_member"]);
 /** feedback:create */
-const FEEDBACK_ACCOUNT_ROLES = new Set(["account_admin", "account_member"]);
+const FEEDBACK_ACCOUNT_ROLES = new Set(["account_admin", "account_member", "account_viewer"]);
 /** members:invite */
 const INVITE_ACCOUNT_ROLES = new Set(["account_admin", "account_member"]);
 /** members:manage */
