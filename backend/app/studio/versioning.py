@@ -259,6 +259,7 @@ async def copy_project(
             Wireframe,
             name=row.name,
             interface_type=row.interface_type,
+            page_width=row.page_width,
             status=row.status,
             pos=row.pos,
             note_seq=row.note_seq,

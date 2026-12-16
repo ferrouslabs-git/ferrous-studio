@@ -16,11 +16,11 @@
 // stores are in the device's *own* pixels. Any screen-space measurement that
 // becomes a stored size, or is compared with a layout value, must be divided
 // by the scale first.
-import { CSSProperties, ReactNode, RefObject, useLayoutEffect, useRef, useState } from "react";
+import { CSSProperties, ReactNode, RefObject, useLayoutEffect, useState } from "react";
 import type { InterfaceType } from "../project/wireframes/wireframesApi";
 
-/** Logical CSS resolution of each framed device. Desktop is unframed — it
- *  fills the mat and widens for its fixed-px columns — so it has no entry. */
+/** Logical CSS resolution of each framed device. Desktop is unframed — its
+ *  width is the wireframe's own and its height grows — so it has no entry. */
 export const DEVICE_SIZE: Partial<Record<InterfaceType, { w: number; h: number }>> = {
   mobile: { w: 390, h: 844 },
   tablet: { w: 768, h: 1024 },
@@ -77,39 +77,19 @@ export function useStageFit(wrap: RefObject<HTMLElement | null>, type: Interface
   };
 }
 
-/** The width a desktop wireframe is designed at: below this much room the
- *  page is not re-flowed (squeezing its flexible columns while the fixed ones
- *  hold) but drawn at this width and scaled down whole, so every region
- *  shrinks in proportion and the page always fits the canvas (FS-REQ-37).
- *  At or above it the desktop page fills the room as before. */
-export const DESKTOP_DESIGN_W = 960;
 /** Least width a flexible column is counted at when working out how wide a
  *  page must be drawn (see fixedWidthDemand's flexFloor). */
 export const DESKTOP_FLEX_FLOOR = 240;
 
-/** Fit an unframed desktop page into the canvas width. Returns null while the
- *  room is at least `designWidth` — the page then fills it, unscaled. Below
- *  that the page is laid out at `designWidth` and scaled to the room's width;
- *  its height still grows with its content (the mat scrolls vertically), so
- *  the scaled footprint is re-measured whenever the page's height changes. */
-export function useDesktopFit(
-  wrap: RefObject<HTMLElement | null>,
-  designWidth: number,
-  enabled: boolean,
-  opts: {
-    /** Always lay the page out at exactly `designWidth` -- scaled down when the
-     *  room is narrower, centred at full size when it is wider. The preview
-     *  uses this to draw a page at the width the editor drew it (FS-REQ-112). */
-    exact?: boolean;
-    /** Told the room's width whenever it is measured (the editor records it). */
-    onRoom?: (width: number) => void;
-  } = {},
-): StageFit | null {
-  const { exact = false, onRoom } = opts;
+/** Draw a desktop page at `width` whatever the room: scaled down whole when the
+ *  room is narrower, centred at full size when it is wider. The page never
+ *  re-flows to the window, so canvas elements -- stored as px offsets -- sit in
+ *  the same place on every screen. Its height still grows with its content
+ *  (the mat scrolls vertically), so the footprint is re-measured whenever the
+ *  page's height changes. Null only until the room has been measured. */
+export function useDesktopFit(wrap: RefObject<HTMLElement | null>, width: number, enabled: boolean): StageFit | null {
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
   const [deviceH, setDeviceH] = useState(0);
-  const onRoomRef = useRef(onRoom);
-  onRoomRef.current = onRoom;
 
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -119,7 +99,6 @@ export function useDesktopFit(
       const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       if (w <= 0 || h <= 0) return;
-      onRoomRef.current?.(w);
       setRoom((r) => (r && r.w === w && r.h === h ? r : { w, h }));
       const device = el.querySelector<HTMLElement>(":scope > .stage > .device");
       if (device) setDeviceH(device.offsetHeight);
@@ -133,44 +112,13 @@ export function useDesktopFit(
   }, [wrap, enabled]);
 
   if (!enabled || !room) return null;
-  if (room.w >= designWidth) {
-    if (!exact) return null;
-    // Full size, centred in the spare width.
-    return {
-      scale: 1,
-      box: { width: designWidth, height: Math.max(room.h, deviceH), marginInline: "auto" },
-      device: { width: designWidth, minHeight: room.h },
-    };
-  }
-  const scale = room.w / designWidth;
+  const scale = Math.min(1, room.w / width);
   const minHeight = room.h / scale;
   return {
     scale,
-    box: { width: room.w, height: Math.max(minHeight, deviceH) * scale },
-    device: { width: designWidth, minHeight, transform: `scale(${scale})` },
+    box: { width: width * scale, height: Math.max(minHeight, deviceH) * scale, marginInline: "auto" },
+    device: { width, minHeight, transform: scale < 1 ? `scale(${scale})` : undefined },
   };
-}
-
-/** The editor's canvas width for a wireframe, remembered in this browser so
- *  the preview can lay desktop pages out at the width the editor drew them
- *  (FS-REQ-112). Per wireframe: its panels may be open in one and not another. */
-const editorRoomKey = (wireframeId: string) => `studio.editorRoom.${wireframeId}`;
-
-export function rememberEditorRoom(wireframeId: string, width: number) {
-  try {
-    localStorage.setItem(editorRoomKey(wireframeId), String(Math.round(width)));
-  } catch {
-    // Storage full or blocked: the preview falls back to filling its room.
-  }
-}
-
-export function editorRoom(wireframeId: string): number | null {
-  try {
-    const v = Number(localStorage.getItem(editorRoomKey(wireframeId)));
-    return Number.isFinite(v) && v > 0 ? v : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The box a framed device sits in. `transform` scales what you see but leaves
@@ -179,8 +127,7 @@ export function editorRoom(wireframeId: string): number | null {
  *  device stays a direct flex child of the mat, which its sizing relies on. */
 export function Stage({ fit, desktop = false, children }: { fit: StageFit | null; desktop?: boolean; children: ReactNode }) {
   // Desktop always renders its wrapper — box-less (display: contents) until
-  // it is fitted — so crossing the fit threshold while the window resizes
-  // never remounts the canvas underneath.
+  // the room has been measured — so fitting never remounts the canvas.
   if (desktop) {
     return (
       <div className={`stage desktop${fit ? " fitted" : ""}`} style={fit?.box}>

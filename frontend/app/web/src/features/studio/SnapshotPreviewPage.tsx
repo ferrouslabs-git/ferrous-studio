@@ -69,6 +69,7 @@ function SnapshotPreviewView({ wireframeId, versionId }: { wireframeId: string; 
     <PreviewShell
       wireframeId={wireframeId}
       interfaceType={snapshot.data.interface_type}
+      pageWidth={snapshot.data.page_width}
       pages={pages}
       landingPageId={snapshot.data.landing_page_id}
       fetchPage={fetchPage}

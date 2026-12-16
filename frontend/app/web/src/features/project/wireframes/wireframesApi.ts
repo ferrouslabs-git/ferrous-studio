@@ -18,6 +18,12 @@ export const INTERFACE_TYPES: { value: InterfaceType; label: string }[] = [
   { value: "mobile", label: "Mobile" },
 ];
 
+/** Widths a desktop wireframe's pages can be drawn at. Every screen draws the
+ *  page at this width and scales it to fit, so a layout is the same for
+ *  everyone who opens it. Largest first; the first is the default. */
+export const PAGE_WIDTHS = [1920, 1440, 1280] as const;
+export type PageWidth = (typeof PAGE_WIDTHS)[number];
+
 /** Classes for the device stage: the device itself plus, where it has one, its
  *  orientation. Landscape is a modifier so it overrides only the screen
  *  dimensions and inherits the rest of the tablet frame (see studio.css). */
@@ -30,6 +36,8 @@ export interface Wireframe {
   project_id: string;
   name: string;
   interface_type: InterfaceType;
+  /** Desktop only; the framed devices have a size of their own. */
+  page_width: PageWidth;
   status: "active" | "archived";
   pos: string;
   /** Page the studio and preview open on; null follows the shell's first nav link. */
@@ -49,6 +57,7 @@ export interface WireframeDetail extends Wireframe {
 export interface WireframeInput {
   name: string;
   interface_type: InterfaceType;
+  page_width: PageWidth;
   persona_ids: string[];
   actor_ids: string[];
 }
@@ -70,6 +79,7 @@ export type SnapshotPage = Pick<PageRecord, "id" | "name" | "route" | "pos" | "p
 export interface VersionPreview extends ProjectVersion {
   wireframe_name: string;
   interface_type: InterfaceType;
+  page_width: PageWidth;
   landing_page_id: string | null;
   pages: SnapshotPage[];
 }
@@ -85,7 +95,7 @@ export const getWireframe = (projectId: string, wireframeId: string) =>
 export const updateWireframe = (
   projectId: string,
   wireframeId: string,
-  patch: Partial<Pick<Wireframe, "name" | "interface_type" | "status" | "pos" | "landing_page_id">>,
+  patch: Partial<Pick<Wireframe, "name" | "interface_type" | "page_width" | "status" | "pos" | "landing_page_id">>,
 ) => apiPatch<Wireframe>(base(projectId, wireframeId), patch);
 export const setWireframePersonas = (projectId: string, wireframeId: string, personaIds: string[]) =>
   apiPut<Wireframe>(`${base(projectId, wireframeId)}/personas`, { persona_ids: personaIds });

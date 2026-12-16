@@ -325,10 +325,9 @@
    footprint — is what they centre: a transform leaves layout at full size, so
    centring the device itself would push a fitted device off the mat. */
 .canvas-wrap.framed .stage { flex: 0 0 auto; margin: auto; }
-/* Desktop's stage (FS-REQ-37): box-less while the page fits the room, so the
-   device stays in the mat's flex chain exactly as before; once the room is
-   narrower than the page's design width the device is drawn at that width
-   and scaled down whole, and the stage holds its scaled footprint. */
+/* Desktop's stage (FS-REQ-37): the device is drawn at the wireframe's page
+   width and scaled down whole to fit the room; the stage holds its scaled
+   footprint. Box-less for the moment before the room has been measured. */
 .stage.desktop:not(.fitted) { display: contents; }
 .stage.desktop.fitted { flex: 0 0 auto; }
 .stage.desktop.fitted > .device { flex: none; transform-origin: top left; }

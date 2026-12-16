@@ -103,6 +103,7 @@ const wireframe = (id: string, over: Partial<Wireframe> = {}): Wireframe => ({
   project_id: "p1",
   name: id.toUpperCase(),
   interface_type: "desktop",
+  page_width: 1920,
   status: "active",
   pos: "a0",
   landing_page_id: null,

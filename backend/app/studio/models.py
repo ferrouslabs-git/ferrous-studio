@@ -369,6 +369,10 @@ class Wireframe(Base):
     # The accepted values are also enforced by ck_wireframes_interface_type,
     # which lives in the migrations only -- widen both when adding one.
     interface_type = Column(String(32), nullable=False)
+    # Width in px a desktop wireframe's pages are drawn at on every screen
+    # (schemas.PageWidth). The framed devices have a size of their own and
+    # ignore it, but keep it for a switch back to desktop.
+    page_width = Column(Integer, nullable=False, default=1920, server_default="1920")
     status = Column(String(20), nullable=False, default="active")  # active | archived
     pos = Column(String(64), nullable=False)
     landing_page_id = Column(UUID(as_uuid=True), nullable=True)

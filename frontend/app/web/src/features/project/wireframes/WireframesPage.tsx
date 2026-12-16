@@ -25,6 +25,8 @@ import {
   PageUsage,
   getWireframeExport,
   INTERFACE_TYPES,
+  PAGE_WIDTHS,
+  PageWidth,
   InterfaceType,
   listWireframes,
   listWireframeVersions,
@@ -39,6 +41,7 @@ import {
 interface WireframeDraft {
   name: string;
   interface_type: InterfaceType;
+  page_width: PageWidth;
   persona_ids: string[];
   actor_ids: string[];
 }
@@ -71,6 +74,7 @@ function WireframeDrawer({
   const initial: WireframeDraft = {
     name: wireframe?.name ?? "",
     interface_type: wireframe?.interface_type ?? "desktop",
+    page_width: wireframe?.page_width ?? PAGE_WIDTHS[0],
     persona_ids: wireframe?.persona_ids ?? [],
     actor_ids: wireframe?.actor_ids ?? [],
   };
@@ -81,9 +85,13 @@ function WireframeDrawer({
     save: async (d) => {
       if (!wireframe) return;
       const sent = sentRef.current;
-      if (d.name !== sent.name || d.interface_type !== sent.interface_type) {
-        await updateWireframe(projectId, wireframe.id, { name: d.name.trim(), interface_type: d.interface_type });
-        sentRef.current = { ...sentRef.current, name: d.name, interface_type: d.interface_type };
+      if (d.name !== sent.name || d.interface_type !== sent.interface_type || d.page_width !== sent.page_width) {
+        await updateWireframe(projectId, wireframe.id, {
+          name: d.name.trim(),
+          interface_type: d.interface_type,
+          page_width: d.page_width,
+        });
+        sentRef.current = { ...sentRef.current, name: d.name, interface_type: d.interface_type, page_width: d.page_width };
       }
       if (!sameIds(d.persona_ids, sent.persona_ids)) {
         await setWireframePersonas(projectId, wireframe.id, d.persona_ids);
@@ -96,7 +104,7 @@ function WireframeDrawer({
       await onSaved();
     },
   });
-  const { name, interface_type: interfaceType, persona_ids: personaIds, actor_ids: actorIds } = auto.value;
+  const { name, interface_type: interfaceType, page_width: pageWidth, persona_ids: personaIds, actor_ids: actorIds } = auto.value;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -106,6 +114,7 @@ function WireframeDrawer({
       await createWireframe(projectId, {
         name: name.trim(),
         interface_type: interfaceType,
+        page_width: pageWidth,
         persona_ids: personaIds,
         actor_ids: actorIds,
       });
@@ -164,6 +173,21 @@ function WireframeDrawer({
           ))}
         </select>
       </Field>
+      {interfaceType === "desktop" && (
+        <Field label="Page width">
+          <select
+            className="select"
+            value={pageWidth}
+            onChange={(e) => auto.set({ page_width: Number(e.target.value) as PageWidth }, { immediate: true })}
+          >
+            {PAGE_WIDTHS.map((w) => (
+              <option key={w} value={w}>
+                {w}px
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field
         label="User types"
         hint={

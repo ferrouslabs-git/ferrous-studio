@@ -20,7 +20,7 @@ import { CustomDef } from "./model/actions";
 import { hostOverrideFor } from "./model/linkHost";
 import { focusView } from "./model/regionFocus";
 import { BACK_PAGE_ID, LinkTarget } from "./model/types";
-import { DESKTOP_DESIGN_W, DESKTOP_FLEX_FLOOR, editorRoom, Stage, useDesktopFit, useStageFit } from "./stage";
+import { DESKTOP_FLEX_FLOOR, Stage, useDesktopFit, useStageFit } from "./stage";
 import { ShellContext, useHostChain } from "./useHostChain";
 import { withForeignPages } from "./model/sharedPages";
 import { useProjectPages } from "./useProjectPages";
@@ -34,6 +34,8 @@ interface Props {
    *  shared ones, opened inside this wireframe's shell. */
   wireframeId: string;
   interfaceType: InterfaceType;
+  /** The width a desktop wireframe's pages are drawn at. */
+  pageWidth: number;
   /** Every page that can be reached, in pos order. */
   pages: readonly PageSummary[];
   /** The page to open on, before falling back to the shell's first nav link. */
@@ -53,6 +55,7 @@ interface Props {
 export function PreviewShell({
   wireframeId,
   interfaceType,
+  pageWidth,
   pages,
   landingPageId,
   fetchPage,
@@ -160,21 +163,12 @@ export function PreviewShell({
   // On a phone a framed device fits the width and the mat scrolls to the rest.
   const isPhone = useIsPhone();
   const stageFit = useStageFit(canvasWrap, interfaceType, isPhone);
-  // As in the studio: a desktop page scales down whole to fit (FS-REQ-37).
-  const desktopDesignW = page
-    ? Math.max(DESKTOP_DESIGN_W, deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation, DESKTOP_FLEX_FLOOR))
-    : DESKTOP_DESIGN_W;
-  // Drawn as wide as the editor drew it, when this browser has had the
-  // wireframe open in the editor: the editor fills its canvas width (or its
-  // design width, if wider), so the page lays out at the larger of the two
-  // and scales down to fit here (FS-REQ-112). Otherwise it fills the room.
-  const room = editorRoom(wireframeId);
-  const desktopFit = useDesktopFit(canvasWrap, room ? Math.max(desktopDesignW, room) : desktopDesignW, !framed && !!page, {
-    exact: room != null,
-  });
-  // Desktop pages widen for their fixed-px columns and the canvas scrolls to
-  // them; a framed device keeps its screen width, like the hardware it draws.
-  const minDeviceWidth = !framed && page ? deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation) : 0;
+  // As in the studio: a desktop page is drawn at the wireframe's page width
+  // and scaled to fit (FS-REQ-37, FS-REQ-112).
+  const desktopW = page
+    ? Math.max(pageWidth, deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation, DESKTOP_FLEX_FLOOR))
+    : pageWidth;
+  const desktopFit = useDesktopFit(canvasWrap, desktopW, !framed && !!page);
   // A switch in flight dims the (still rendered) outgoing page after a beat;
   // a fast switch shows nothing at all (see .page-switching in studio.css).
   const pageSwitching = !!page && (page.id !== activePageId || pendingPageId !== null);
@@ -208,7 +202,7 @@ export function PreviewShell({
           <Stage fit={stageFit ?? desktopFit} desktop={!framed}>
           <div
             className={`device ${device}${pageSwitching ? " page-switching" : ""}`}
-            style={stageFit ? stageFit.device : desktopFit ? desktopFit.device : minDeviceWidth > 0 ? { minWidth: minDeviceWidth } : undefined}
+            style={(stageFit ?? desktopFit)?.device}
           >
             {page ? (
               <PreviewCanvas

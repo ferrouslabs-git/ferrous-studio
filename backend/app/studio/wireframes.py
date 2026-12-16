@@ -47,6 +47,7 @@ from .models import (
 from .ops import OpConflict, OpError, PageState, apply_batch, export_page, import_page, remap_page_ids
 from .positions import key_after
 from .schemas import (
+    is_page_width,
     OpBatchRequest,
     OpBatchResponse,
     PageCreate,
@@ -124,6 +125,7 @@ def _read(wireframe: Wireframe, persona_ids: list[UUID], actor_ids: list[UUID]) 
         project_id=wireframe.project_id,
         name=wireframe.name,
         interface_type=wireframe.interface_type,
+        page_width=wireframe.page_width,
         status=wireframe.status,
         pos=wireframe.pos,
         landing_page_id=wireframe.landing_page_id,
@@ -187,6 +189,7 @@ def assemble_wireframe_export(
         "wireframeId": str(wireframe.id),
         "wireframeName": wireframe.name,
         "interfaceType": wireframe.interface_type,
+        "pageWidth": wireframe.page_width,
         "landingPageId": str(wireframe.landing_page_id) if wireframe.landing_page_id else None,
         "personas": [{"id": str(p.id), "name": p.name, "role": p.role} for p in personas],
         "userTypes": [{"id": str(a.id), "name": a.name, "description": a.description} for a in actors],
@@ -335,6 +338,7 @@ async def create_wireframe(
         account_id=project.account_id,
         name=payload.name,
         interface_type=payload.interface_type,
+        page_width=payload.page_width,
         pos=payload.pos or await next_pos(db, Wireframe, Wireframe.project_id == project.id),
         created_by=ctx.user_id,
     )
@@ -988,6 +992,13 @@ def _snapshot_interface_type(snapshot: dict[str, Any], fallback: str) -> str:
     return recorded if recorded in INTERFACE_TYPES else fallback
 
 
+def _snapshot_page_width(snapshot: dict[str, Any], fallback: int) -> int:
+    """The page width the snapshot's layouts were drawn at. Snapshots taken
+    before wireframes had one fall back to the live width."""
+    recorded = snapshot.get("pageWidth")
+    return recorded if is_page_width(recorded) else fallback
+
+
 def _snapshot_landing(version: ProjectVersion, page_ids: set[UUID]) -> UUID | None:
     """The landing page the snapshot pinned, if it is one of these pages. The
     choice travels with the pages it names -- and means nothing without them."""
@@ -1038,6 +1049,7 @@ async def preview_version(
         # then must not relabel the history.
         "wireframe_name": str(snapshot.get("wireframeName") or wireframe.name),
         "interface_type": _snapshot_interface_type(snapshot, wireframe.interface_type),
+        "page_width": _snapshot_page_width(snapshot, wireframe.page_width),
         "landing_page_id": _snapshot_landing(version, {p["id"] for p in pages}),
         "pages": pages,
     }
@@ -1106,6 +1118,8 @@ async def restore_version(
         )
     # Pages keep their ids, so the snapshot's landing choice still resolves.
     wireframe.landing_page_id = _snapshot_landing(version, restored_ids)
+    # Element positions only line up at the width they were laid out at.
+    wireframe.page_width = _snapshot_page_width(version.snapshot, wireframe.page_width)
     await record_event(
         db,
         project=project,
@@ -1218,6 +1232,7 @@ async def copy_version_to_wireframe(
         account_id=project.account_id,
         name=payload.name,
         interface_type=_snapshot_interface_type(snapshot, source.interface_type),
+        page_width=_snapshot_page_width(snapshot, source.page_width),
         pos=await next_pos(db, Wireframe, Wireframe.project_id == project.id),
         created_by=ctx.user_id,
     )

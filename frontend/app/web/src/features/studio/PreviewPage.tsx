@@ -38,6 +38,7 @@ function PreviewView({ wireframeId }: { wireframeId: string }) {
     <PreviewShell
       wireframeId={wireframeId}
       interfaceType={wireframe.data.interface_type}
+      pageWidth={wireframe.data.page_width}
       pages={pages}
       landingPageId={wireframe.data.landing_page_id}
       fetchPage={fetchPage}

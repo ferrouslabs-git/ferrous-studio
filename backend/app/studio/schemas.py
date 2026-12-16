@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Literal, Union, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -8,12 +8,21 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # orientation column, so a wireframe is still described by one value and
 # existing tablets keep their (portrait) shape. Mobile is always portrait.
 InterfaceType = Literal["desktop", "tablet", "tablet_landscape", "mobile"]
+#: The widths (px) a desktop wireframe's pages can be drawn at.
+PageWidth = Literal[1280, 1440, 1920]
+DEFAULT_PAGE_WIDTH: PageWidth = 1920
+PAGE_WIDTHS: tuple[int, ...] = get_args(PageWidth)
 DiagramKind = Literal["usecase", "class", "activity", "sequence", "state", "freeform"]
 
 ShortList = Annotated[list[Annotated[str, Field(max_length=500)]], Field(max_length=50)]
 
 
 # ── Projects ────────────────────────────────────────────────────────────────
+
+
+def is_page_width(value: Any) -> bool:
+    """Free-form JSON (a bundle, a snapshot) holding a width a page can have."""
+    return type(value) is int and value in PAGE_WIDTHS
 
 
 class ProjectCreate(BaseModel):
@@ -277,6 +286,7 @@ class UseCaseRead(BaseModel):
 class WireframeCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     interface_type: InterfaceType = "desktop"
+    page_width: PageWidth = DEFAULT_PAGE_WIDTH
     persona_ids: list[UUID] = []
     actor_ids: ActorIds = []
     pos: str | None = Field(None, min_length=1, max_length=64)
@@ -285,6 +295,7 @@ class WireframeCreate(BaseModel):
 class WireframeUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=255)
     interface_type: InterfaceType | None = None
+    page_width: PageWidth | None = None
     status: Literal["active", "archived"] | None = None
     pos: str | None = Field(None, min_length=1, max_length=64)
     # Explicit null clears the choice back to the automatic (nav-driven)
@@ -307,6 +318,7 @@ class WireframeRead(BaseModel):
     project_id: UUID
     name: str
     interface_type: InterfaceType
+    page_width: PageWidth
     status: str
     pos: str
     landing_page_id: UUID | None
@@ -498,6 +510,7 @@ class VersionPreview(VersionRead):
 
     wireframe_name: str
     interface_type: InterfaceType
+    page_width: PageWidth
     landing_page_id: UUID | None
     pages: list[VersionPreviewPage]
 

@@ -112,7 +112,7 @@ CREATE_BUNDLE_TOOL: dict[str, Any] = {
         "properties": {
             "wireframes": {
                 "type": "array",
-                "description": "Zero or more wireframes to create, each with name/interfaceType/landingPageId/pages.",
+                "description": "Zero or more wireframes to create, each with name/interfaceType/pageWidth/landingPageId/pages.",
                 "items": {"type": "object"},
             },
             "diagrams": {
@@ -133,7 +133,7 @@ UPDATE_WIREFRAME_TOOL: dict[str, Any] = {
         "after reverse-engineering an updated repository. wireframe_id must be a real id "
         "from the list you were given -- never invent one. The wireframe's current pages "
         "are automatically saved to its own version history first, so this is always "
-        "undoable. name/interfaceType/landingPageId/pages use the exact same format as "
+        "undoable. name/interfaceType/pageWidth/landingPageId/pages use the exact same format as "
         "create_bundle's wireframes -- everything is replaced, not merged, so pass the "
         "complete new content, not just what changed."
     ),
@@ -143,6 +143,7 @@ UPDATE_WIREFRAME_TOOL: dict[str, Any] = {
             "wireframe_id": {"type": "string", "description": "The id of the existing wireframe to update."},
             "name": {"type": "string", "description": "Optional -- omit to keep the current name."},
             "interfaceType": {"type": "string", "enum": ["desktop", "tablet", "mobile"]},
+            "pageWidth": {"type": "integer", "enum": [1280, 1440, 1920]},
             "landingPageId": {"type": "string"},
             "pages": {"type": "array", "items": {"type": "object"}},
         },

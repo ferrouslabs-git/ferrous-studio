@@ -377,7 +377,7 @@ def catalogue_reference() -> str:
 WORKED_EXAMPLE = """
 {
   "wireframes": [{
-    "name": "Example app", "interfaceType": "desktop", "landingPageId": "page-dashboard",
+    "name": "Example app", "interfaceType": "desktop", "pageWidth": 1920, "landingPageId": "page-dashboard",
     "pages": [
       {
         "id": "page-dashboard", "name": "Dashboard",
@@ -472,8 +472,10 @@ WORKED_EXAMPLE = """
 """.strip()
 
 BUNDLE_FORMAT_GUIDE = (
-    "wireframes: a list of {name, interfaceType (desktop/tablet/mobile), landingPageId, "
-    "pages}. Each page: {id (any short readable string, e.g. \"page-dashboard\"), name, "
+    "wireframes: a list of {name, interfaceType (desktop/tablet/mobile), pageWidth "
+    "(desktop only, optional: 1280, 1440 or 1920 -- the fixed px width every page is drawn "
+    "at, so place canvas elements against it; a new wireframe defaults to 1920, an update "
+    "keeps the current width), landingPageId, pages}. Each page: {id (any short readable string, e.g. \"page-dashboard\"), name, "
     "route (optional), layout, placement (optional, {page_id, region_id} for a page that "
     "renders inside another page's shell)}. A layout is a nested tree, and EVERY node in it "
     '-- including the outermost/root one -- needs its own "size": {"kind": "region", "id", '

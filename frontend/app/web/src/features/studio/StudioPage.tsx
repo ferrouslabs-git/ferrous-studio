@@ -38,13 +38,14 @@ import {
   getWireframe,
   getProjectPage,
   listPageUsages,
+  PAGE_WIDTHS,
   PageUsage,
   listWireframeVersions,
   sendWireframeOpBatch,
   updateWireframe,
 } from "../project/wireframes/wireframesApi";
 import { replaceCustomComponents } from "../projects/projectsApi";
-import { DESKTOP_DESIGN_W, DESKTOP_FLEX_FLOOR, rememberEditorRoom, Stage, stageScale, useDesktopFit, useStageFit } from "./stage";
+import { DESKTOP_FLEX_FLOOR, Stage, stageScale, useDesktopFit, useStageFit } from "./stage";
 import { Builder } from "./builder/Builder";
 import { COMPONENTS, DATA_KINDS, DataKind, elementMeta, ElementSeed } from "./catalog";
 import { AnnotationsPanel, ComposerTarget, TargetInfo } from "./components/AnnotationsPanel";
@@ -1577,16 +1578,13 @@ function StudioEditor() {
   // because measuring the stage is a hook.
   const interfaceType = wireframe.data?.interface_type ?? "desktop";
   const stageFit = useStageFit(canvasWrap, interfaceType);
-  // A desktop page narrower than it is designed scales down whole instead of
-  // squeezing its flexible columns (FS-REQ-37; see useDesktopFit).
-  const desktopDesignW = page
-    ? Math.max(DESKTOP_DESIGN_W, deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation, DESKTOP_FLEX_FLOOR))
-    : DESKTOP_DESIGN_W;
-  // The canvas width is remembered so the preview draws each page as wide as
-  // it is drawn here (FS-REQ-112).
-  const desktopFit = useDesktopFit(canvasWrap, desktopDesignW, interfaceType === "desktop" && !!page, {
-    onRoom: (w) => rememberEditorRoom(wireframeId, w),
-  });
+  // A desktop page is drawn at the wireframe's page width on every screen and
+  // scaled to fit; only fixed-px columns that need more make it wider.
+  const pageWidth = wireframe.data?.page_width ?? PAGE_WIDTHS[0];
+  const desktopW = page
+    ? Math.max(pageWidth, deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation, DESKTOP_FLEX_FLOOR))
+    : pageWidth;
+  const desktopFit = useDesktopFit(canvasWrap, desktopW, interfaceType === "desktop" && !!page);
 
   // Only the cold start blanks the studio: reload() keeps data, so page
   // create/rename/delete refresh the list without unmounting the canvas.
@@ -1597,9 +1595,6 @@ function StudioEditor() {
 
   const framed = interfaceType !== "desktop";
   const device = deviceClass(interfaceType);
-  // Desktop pages widen for their fixed-px columns and the canvas scrolls to
-  // them; a framed device keeps its screen width, like the hardware it draws.
-  const minDeviceWidth = !framed && page ? deviceMinWidth(view?.doc ?? page.document, view?.host ?? host, page.presentation) : 0;
   // A switch in flight dims the (still rendered) outgoing page after a beat;
   // a fast switch shows nothing at all (see .page-switching in studio.css).
   const pageSwitching = !!page && !pageSettled;
@@ -1687,7 +1682,7 @@ function StudioEditor() {
               <Stage fit={stageFit ?? desktopFit} desktop={!framed}>
               <div
                 className={`device ${device}${pageSwitching ? " page-switching" : ""}`}
-                style={stageFit ? stageFit.device : desktopFit ? desktopFit.device : minDeviceWidth > 0 ? { minWidth: minDeviceWidth } : undefined}
+                style={(stageFit ?? desktopFit)?.device}
               >
                 {page ? (
                   <Canvas

@@ -34,7 +34,7 @@ from .catalog import BUNDLE_FORMAT_GUIDE, Catalog, get_catalog, normalise_legacy
 from .common import get_wireframe, get_writable_project, next_pos, require_studio_permission
 from .models import Dataset, Persona, Project, ProjectDiagram, UseCase, UseCaseActor, Wireframe, utc_now
 from .ops import BACK_PAGE_ID, remap_dataset_ids
-from .schemas import DiagramKind, InterfaceType, UseCaseActorKind
+from .schemas import DEFAULT_PAGE_WIDTH, PAGE_WIDTHS, DiagramKind, InterfaceType, UseCaseActorKind, is_page_width
 # _set_actors/_set_personas/_snapshot/insert_pages/wireframe_pages are
 # wireframes.py's own "create/replace a whole wireframe's worth of state at
 # once" helpers -- exactly what copy_version_to_wireframe and restore_version
@@ -451,6 +451,8 @@ def _validate_wireframe(wireframe: Any, path: str, errors: list[BundleError], ca
 
     if "interfaceType" in wireframe and wireframe["interfaceType"] not in INTERFACE_TYPES:
         errors.append(BundleError(f"{path}.interfaceType", f'"{wireframe["interfaceType"]}" is not a known interface type'))
+    if wireframe.get("pageWidth") is not None and not is_page_width(wireframe["pageWidth"]):
+        errors.append(BundleError(f"{path}.pageWidth", f"must be one of {', '.join(map(str, PAGE_WIDTHS))}"))
 
     pages = wireframe.get("pages") or []
     if not isinstance(pages, list) or not (1 <= len(pages) <= MAX_PAGES_PER_WIREFRAME):
@@ -802,6 +804,7 @@ async def _import_wireframe(
         account_id=project.account_id,
         name=wireframe_data.get("name") or "Imported wireframe",
         interface_type=wireframe_data.get("interfaceType") or "desktop",
+        page_width=wireframe_data.get("pageWidth") or DEFAULT_PAGE_WIDTH,
         pos=await next_pos(db, Wireframe, Wireframe.project_id == project.id),
         created_by=ctx.user_id,
     )
@@ -856,6 +859,7 @@ async def _update_wireframe(
 
     wireframe.name = wireframe_data.get("name") or wireframe.name
     wireframe.interface_type = wireframe_data.get("interfaceType") or wireframe.interface_type
+    wireframe.page_width = wireframe_data.get("pageWidth") or wireframe.page_width
 
     await _apply_actors_and_personas(db, project, wireframe, wireframe_data, actors_by_name, warnings)
 

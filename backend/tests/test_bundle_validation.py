@@ -10,6 +10,8 @@ from copy import deepcopy
 from app.studio.catalog import get_catalog
 from app.studio.importing import grid_layout, validate_bundle, wrap_bare_envelope
 from app.studio.ops import PageState, export_page
+from app.studio.schemas import PAGE_WIDTHS, WireframeCreate
+from app.studio.wireframes import _snapshot_page_width
 
 CATALOG = get_catalog()
 
@@ -427,6 +429,27 @@ def test_interface_type_must_be_known():
     bundle["wireframes"][0]["interfaceType"] = "smart-fridge"
     errors = validate_bundle(bundle, CATALOG)
     assert "wireframes[0].interfaceType" in paths(errors)
+
+
+def test_page_width_must_be_one_on_offer():
+    for width in (1280, 1440, 1920, None):
+        bundle = minimal_bundle()
+        bundle["wireframes"][0]["pageWidth"] = width
+        assert validate_bundle(bundle, CATALOG) == []
+    for width in (1000, "1280", True, [1280]):
+        bundle = minimal_bundle()
+        bundle["wireframes"][0]["pageWidth"] = width
+        assert "wireframes[0].pageWidth" in paths(validate_bundle(bundle, CATALOG))
+
+
+def test_snapshot_page_width_falls_back_to_the_live_one():
+    assert _snapshot_page_width({"pageWidth": 1440}, 1280) == 1440
+    assert _snapshot_page_width({}, 1280) == 1280
+    assert _snapshot_page_width({"pageWidth": "wide"}, 1280) == 1280
+
+
+def test_a_new_wireframe_defaults_to_the_widest_page():
+    assert WireframeCreate(name="New").page_width == max(PAGE_WIDTHS)
 
 
 def test_landing_page_id_must_be_a_page_in_the_wireframe():
