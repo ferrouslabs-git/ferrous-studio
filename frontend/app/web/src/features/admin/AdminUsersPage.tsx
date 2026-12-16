@@ -583,7 +583,7 @@ function InviteButton({ tenants, onInvited }: { tenants: PlatformTenant[]; onInv
       >
         <Field
           label="Role"
-          hint="Super admins manage the whole platform; admins manage users and invitations; members create and edit projects; viewers have read-only access and can raise feedback."
+          hint="Super admins manage the whole platform; admins manage users and invitations; members view projects, raise feedback, add wireframe tasks and invite people; viewers view projects and raise feedback."
         >
           <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
             <optgroup label="Platform">

@@ -52,7 +52,8 @@ export async function captureScreen(maxEdge: number = OUTPUT_MAX_EDGE): Promise<
       // elsewhere. It restricts nothing.
       video: { displaySurface: "browser" },
       audio: false,
-    });
+      controller: stayOnThisTab(),
+    } as DisplayMediaStreamOptions);
   } catch (err) {
     // NotAllowedError covers both "user cancelled" and "policy refused", and
     // the two are indistinguishable by design. Treat both as a cancel: a
@@ -70,8 +71,7 @@ export async function captureScreen(maxEdge: number = OUTPUT_MAX_EDGE): Promise<
     video.srcObject = stream;
     video.muted = true;
     video.playsInline = true;
-    await video.play();
-    await firstFrame(video, track);
+    await withinDeadline(video.play().then(() => firstFrame(video, track)));
 
     // The truth about resolution is on the element, not the track: on a 2x
     // display a 1280-CSS-px tab arrives as 2560 native and the two disagree.
@@ -81,7 +81,7 @@ export async function captureScreen(maxEdge: number = OUTPUT_MAX_EDGE): Promise<
       throw new CaptureError("The capture came back empty. Try again, or choose an image file.");
     }
 
-    const full = await createImageBitmap(video);
+    const full = await withinDeadline(createImageBitmap(video));
     return { ...(await downscale(full, maxEdge)), source: "tab", surface };
   } finally {
     // Unconditional, including on every error path: otherwise the browser's
@@ -92,44 +92,88 @@ export async function captureScreen(maxEdge: number = OUTPUT_MAX_EDGE): Promise<
 }
 
 /**
- * Wait for a frame that has actually been composited.
+ * Keep the user on this tab once they have picked one to share.
  *
- * `loadedmetadata` guarantees the dimensions but not that anything has been
- * painted, and drawing too early is the classic way to save a black rectangle.
- * requestVideoFrameCallback is the precise signal; where it is missing, two
- * animation frames after metadata is a good enough proxy. Bounded, so a stream
- * that never produces a frame fails rather than hanging.
+ * Chrome's default is to jump to the shared tab, which leaves the annotation
+ * editor opening in a tab nobody is looking at. Undefined where the browser
+ * has no CaptureController (Firefox, Safari).
+ */
+function stayOnThisTab(): object | undefined {
+  const Controller = (
+    globalThis as { CaptureController?: new () => { setFocusBehavior?: (behaviour: string) => void } }
+  ).CaptureController;
+  if (!Controller) return undefined;
+  const controller = new Controller();
+  try {
+    controller.setFocusBehavior?.("no-focus-change");
+  } catch {
+    // A nicety: the capture itself works whichever tab ends up in front.
+  }
+  return controller;
+}
+
+/** How long any one step of a capture may take. */
+const DEADLINE_MS = 5000;
+
+/**
+ * Fail a step that never settles. Occasionally a share starts but delivers no
+ * frame, and play() then stays pending for good, so without this the button
+ * appears to do nothing.
+ */
+function withinDeadline<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new CaptureError("The capture did not produce an image in time. Try again, or choose an image file.")),
+      DEADLINE_MS,
+    );
+  });
+  return Promise.race([work, expiry]).finally(() => clearTimeout(timer));
+}
+
+/** How long a decoded frame may wait for the compositor to confirm it. */
+const PAINT_GRACE_MS = 250;
+
+/**
+ * Wait until the video holds a frame that can be drawn.
+ *
+ * requestVideoFrameCallback is the precise signal, but it cannot be the only
+ * one: it never fires while this tab is hidden (the browser may have switched
+ * to the shared tab), and it can miss the single frame a motionless page
+ * sends. So once the element reports a decoded frame, the callback gets a
+ * short grace period and then the frame is used regardless. Media events and
+ * timers, unlike animation frames, still run in a hidden tab. The caller
+ * bounds the wait.
  */
 function firstFrame(video: HTMLVideoElement, track: MediaStreamTrack | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
-    let settled = false;
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    const cleanUp = () => {
+      clearTimeout(grace);
+      video.removeEventListener("loadeddata", onDecoded);
+      track?.removeEventListener("ended", onEnded);
+    };
     const done = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+      cleanUp();
       resolve();
     };
-    const fail = (message: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(new CaptureError(message));
+    const onDecoded = () => {
+      grace = setTimeout(done, PAINT_GRACE_MS);
+    };
+    // The user can press "Stop sharing" before we get anything.
+    const onEnded = () => {
+      cleanUp();
+      reject(new CaptureError("Sharing stopped before the screenshot was taken."));
     };
 
-    const timer = setTimeout(() => fail("The capture did not produce an image in time."), 5000);
-    // The user can press "Stop sharing" before we get anything.
-    if (track) track.addEventListener("ended", () => fail("Sharing stopped before the screenshot was taken."));
+    track?.addEventListener("ended", onEnded);
 
     const withFrameCallback = video as HTMLVideoElement & {
       requestVideoFrameCallback?: (cb: () => void) => number;
     };
-    if (typeof withFrameCallback.requestVideoFrameCallback === "function") {
-      withFrameCallback.requestVideoFrameCallback(() => done());
-      return;
-    }
-    const afterMetadata = () => requestAnimationFrame(() => requestAnimationFrame(done));
-    if (video.readyState >= 1) afterMetadata();
-    else video.addEventListener("loadedmetadata", afterMetadata, { once: true });
+    withFrameCallback.requestVideoFrameCallback?.(done);
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) onDecoded();
+    else video.addEventListener("loadeddata", onDecoded, { once: true });
   });
 }
 

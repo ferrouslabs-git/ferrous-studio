@@ -65,8 +65,8 @@ What happens when you invite someone:
 | Role | Where it applies | Can do |
 |---|---|---|
 | `super_admin` | Whole platform | Create/manage Organisations. Manage any user. The only role that exists outside of an org. |
-| `account_admin` | One Organisation | Everything a member can, **plus**: invite/remove people, change their roles, rename or delete the org. |
-| `account_member` | One Organisation | Create, edit and delete projects (and everything inside them: personas, diagrams, wireframes, documents). Cannot manage members. |
+| `account_admin` | One Organisation | Everything a member can, **plus**: create, edit and delete projects (and everything inside them: personas, diagrams, wireframes, documents, the delivery board), invite admins, remove people, change roles, rename or delete the org. |
+| `account_member` | One Organisation | Open and look at every project in the org, raise feedback against its deployed environments, add tasks to wireframes, and invite members and viewers. Cannot edit projects, change roles or remove people. |
 | `account_viewer` | One Organisation | Read-only — can open and look at every project in the org, and raise feedback against its deployed environments. Cannot change anything else. |
 
 A person's role is **per-organisation** except `super_admin`, which is
